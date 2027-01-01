@@ -77,6 +77,7 @@ const SECTION_HEADINGS: Record<NavSection, { title: string; subtitle: string }> 
 export function App() {
   const [activeSection, setActiveSection] = useState<NavSection>('overview');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [sidebarExpanded, setSidebarExpanded] = useState(false);
 
   // Corbel theme & palette state (default Mono + Light)
   const [theme, setTheme] = useState<CorbelTheme>('light');
@@ -187,16 +188,22 @@ export function App() {
           onCloseMobile={() => setMobileMenuOpen(false)}
           onOpenMobile={() => setMobileMenuOpen(true)}
           pendingLeaveCount={pendingLeaveCount}
+          onExpandedChange={setSidebarExpanded}
         />
 
-        <TopBar
-          activeSection={activeSection}
-          onQuickNavigate={setActiveSection}
-          companyName={companySettings.companyName}
-          pendingLeaveCount={pendingLeaveCount}
-        />
+        <div
+          className={`flex-1 flex flex-col min-w-0 transition-[padding-left] duration-[280ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+            sidebarExpanded ? 'lg:pl-[276px]' : 'lg:pl-[96px]'
+          }`}
+        >
+          <TopBar
+            activeSection={activeSection}
+            onQuickNavigate={setActiveSection}
+            companyName={companySettings.companyName}
+            pendingLeaveCount={pendingLeaveCount}
+          />
 
-        <main className="flex-1 px-4 sm:px-6 lg:pl-[92px] lg:pr-7 pb-24 lg:pb-10 pt-2 max-w-[1600px] w-full mx-auto space-y-5">
+          <main className="flex-1 px-4 sm:px-6 lg:pl-0 lg:pr-7 pb-24 lg:pb-10 pt-2 max-w-[1600px] w-full mx-auto space-y-5">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 pt-1">
             <div>
               <h1 className="text-2xl sm:text-[28px] font-display font-bold tracking-[-0.025em] text-[var(--cb-text)] leading-tight">
@@ -285,7 +292,8 @@ export function App() {
               onChangePalette={setPalette}
             />
           )}
-        </main>
+          </main>
+        </div>
       </div>
     </MotionConfig>
   );

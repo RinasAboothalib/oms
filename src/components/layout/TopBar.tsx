@@ -49,7 +49,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   const isInMore = MORE_TABS.some((t) => t.id === activeSection);
 
   return (
-    <header className="px-4 sm:px-6 lg:pl-[92px] lg:pr-7 pt-4 pb-3 flex items-center justify-between gap-4 max-w-[1600px] w-full mx-auto">
+    <header className="px-4 sm:px-6 lg:pl-0 lg:pr-7 pt-4 pb-3 flex items-center justify-between gap-4 max-w-[1600px] w-full mx-auto">
       {/* Brand Mark */}
       <button
         type="button"

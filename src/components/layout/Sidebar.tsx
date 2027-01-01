@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   LayoutDashboard,
   Users,
@@ -10,6 +10,7 @@ import {
   BarChart3,
   Settings,
   MoreHorizontal,
+  ChevronRight,
   X,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
@@ -22,6 +23,7 @@ interface SidebarProps {
   onCloseMobile: () => void;
   onOpenMobile: () => void;
   pendingLeaveCount: number;
+  onExpandedChange?: (expanded: boolean) => void;
 }
 
 interface NavItem {
@@ -49,7 +51,29 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onCloseMobile,
   onOpenMobile,
   pendingLeaveCount,
+  onExpandedChange,
 }) => {
+  const [hovered, setHovered] = useState(false);
+  const [pinned, setPinned] = useState(false);
+  const dockRef = useRef<HTMLElement>(null);
+
+  const expanded = hovered || pinned;
+
+  useEffect(() => {
+    onExpandedChange?.(expanded);
+  }, [expanded, onExpandedChange]);
+
+  useEffect(() => {
+    if (!pinned) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (dockRef.current && !dockRef.current.contains(e.target as Node)) {
+        setPinned(false);
+      }
+    };
+    window.addEventListener('mousedown', handleOutside);
+    return () => window.removeEventListener('mousedown', handleOutside);
+  }, [pinned]);
+
   const handleSelect = (id: NavSection) => {
     onSelectSection(id);
     onCloseMobile();
@@ -57,14 +81,31 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   return (
     <>
-      {/* Corbel Floating Vertical Dock (Desktop lg+) */}
+      {/* Floating Expandable Vertical Dock (Desktop lg+) */}
       <div className="hidden lg:flex fixed left-5 top-0 bottom-0 z-40 items-center pointer-events-none">
         <motion.nav
+          ref={dockRef}
           aria-label="Workspace dock navigation"
-          initial={{ opacity: 0, scale: 0.92 }}
-          animate={{ opacity: 1, scale: 1 }}
-          transition={{ duration: 0.55, ease: [0.16, 1, 0.3, 1] }}
-          className="pointer-events-auto flex flex-col gap-1 rounded-full bg-[var(--cb-dock)] p-2 text-[var(--cb-on-dock)] shadow-[0_20px_40px_-18px_rgba(10,20,30,0.5)] backdrop-blur-md border border-white/10"
+          onMouseEnter={() => setHovered(true)}
+          onMouseLeave={() => setHovered(false)}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              setPinned((prev) => !prev);
+            }
+          }}
+          initial={{ opacity: 0, scale: 0.94 }}
+          animate={{
+            opacity: 1,
+            scale: 1,
+            width: expanded ? 236 : 58,
+            borderRadius: expanded ? 28 : 30,
+          }}
+          transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+          className={`pointer-events-auto flex flex-col gap-1 bg-[var(--cb-dock)] p-2 text-[var(--cb-on-dock)] backdrop-blur-xl border border-white/10 overflow-hidden ${
+            expanded
+              ? 'shadow-[0_24px_48px_-14px_rgba(10,20,30,0.58)]'
+              : 'shadow-[0_20px_40px_-18px_rgba(10,20,30,0.5)]'
+          }`}
         >
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
@@ -76,22 +117,89 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 onClick={() => handleSelect(item.id)}
                 aria-label={item.label}
                 aria-current={isActive ? 'page' : undefined}
-                className="cb-dock-btn"
+                title={!expanded ? item.label : undefined}
+                className={`group relative flex items-center h-[42px] w-full rounded-full transition-colors cursor-pointer ${
+                  isActive
+                    ? 'bg-white/16 opacity-100'
+                    : 'opacity-75 hover:opacity-100 hover:bg-white/10'
+                }`}
               >
-                <Icon className="h-[18px] w-[18px]" aria-hidden="true" />
-                {item.id === 'leave' && pendingLeaveCount > 0 && (
-                  <span className="absolute right-0.5 top-0.5 h-4 min-w-4 px-1 rounded-full bg-[var(--cb-coral)] text-[#14202a] text-[10px] font-bold leading-4 text-center">
+                <span className="relative flex h-[42px] w-[42px] shrink-0 items-center justify-center">
+                  <Icon className="h-[18px] w-[18px]" aria-hidden="true" />
+                  {item.id === 'leave' && pendingLeaveCount > 0 && !expanded && (
+                    <span className="absolute right-0.5 top-0.5 h-4 min-w-4 px-1 rounded-full bg-[var(--cb-coral)] text-[#14202a] text-[10px] font-bold leading-4 text-center">
+                      {pendingLeaveCount}
+                    </span>
+                  )}
+                </span>
+
+                <motion.span
+                  initial={false}
+                  animate={{
+                    opacity: expanded ? 1 : 0,
+                    x: expanded ? 0 : -6,
+                  }}
+                  transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+                  className="font-display font-semibold text-[13.5px] whitespace-nowrap pr-2 pointer-events-none"
+                >
+                  {item.label}
+                </motion.span>
+
+                {item.id === 'leave' && pendingLeaveCount > 0 && expanded && (
+                  <span className="ml-auto mr-3 h-5 min-w-5 px-1.5 rounded-full bg-[var(--cb-coral)] text-[#14202a] text-[11px] font-bold leading-5 text-center tabular-nums shrink-0">
                     {pendingLeaveCount}
                   </span>
                 )}
-                <span className="cb-tipr">{item.label}</span>
+
+                {isActive && (
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full bg-white shrink-0 ${
+                      expanded
+                        ? item.id === 'leave' && pendingLeaveCount > 0
+                          ? 'hidden'
+                          : 'ml-auto mr-3.5'
+                        : 'absolute right-1 top-1/2 -translate-y-1/2'
+                    }`}
+                    aria-hidden="true"
+                  />
+                )}
               </button>
             );
           })}
+
+          <span className="mx-2.5 my-1 h-px bg-white/15" aria-hidden="true" />
+
+          <button
+            type="button"
+            onClick={() => setPinned((prev) => !prev)}
+            aria-label={pinned ? 'Collapse sidebar' : 'Expand sidebar'}
+            aria-expanded={expanded}
+            className="flex items-center h-[42px] w-full rounded-full opacity-75 hover:opacity-100 hover:bg-white/10 transition-colors cursor-pointer"
+          >
+            <span className="flex h-[42px] w-[42px] shrink-0 items-center justify-center">
+              <ChevronRight
+                className={`h-[18px] w-[18px] transition-transform duration-200 ${
+                  pinned ? 'rotate-180' : ''
+                }`}
+                aria-hidden="true"
+              />
+            </span>
+            <motion.span
+              initial={false}
+              animate={{
+                opacity: expanded ? 1 : 0,
+                x: expanded ? 0 : -6,
+              }}
+              transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+              className="font-display font-medium text-[12.5px] whitespace-nowrap pr-3 opacity-85 pointer-events-none"
+            >
+              {pinned ? 'Collapse' : 'Keep expanded'}
+            </motion.span>
+          </button>
         </motion.nav>
       </div>
 
-      {/* Corbel Mobile Floating Bottom Dock (< lg) */}
+      {/* Mobile Floating Bottom Dock (< lg) */}
       <div className="lg:hidden fixed inset-x-0 bottom-3 z-40 flex justify-center px-3 pointer-events-none">
         <nav
           aria-label="Mobile dock navigation"
