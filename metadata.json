@@ -1,0 +1,6 @@
+{
+  "name": "Northstar OMS — Office Management System",
+  "description": "Corporate Office Management System for executive workforce oversight, attendance tracking, leave approvals, working hours, payroll, and internal communications.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
