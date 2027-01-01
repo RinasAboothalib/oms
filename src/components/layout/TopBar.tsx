@@ -61,10 +61,10 @@ export const TopBar: React.FC<TopBarProps> = ({
         </span>
         <span className="min-w-0 leading-tight">
           <span className="block font-display font-bold text-[16px] tracking-[-0.02em] text-[var(--cb-text)] truncate">
-            {companyName}
+            Office Management System
           </span>
           <span className="hidden xl:block text-xs cb-muted whitespace-nowrap">
-            Office Management System
+            {companyName}
           </span>
         </span>
       </button>
