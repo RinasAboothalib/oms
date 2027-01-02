@@ -165,7 +165,7 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
                 Organization & Workweek Policies
               </h2>
               <p className="text-xs cb-faint">
-                Session-level configuration for corporate attendance and payroll rules
+                Configuration for corporate attendance and payroll rules
               </p>
             </div>
           </div>
@@ -174,7 +174,7 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
             {savedNotice ? (
               <>
                 <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Saved to Session</span>
+                <span>Changes Saved</span>
               </>
             ) : (
               <span>Save Policy Changes</span>

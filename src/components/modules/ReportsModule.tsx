@@ -76,7 +76,7 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
   const handleExport = (reportKey: 'attendance' | 'employees' | 'payroll' | 'leave') => {
     if (reportKey === 'attendance') {
       triggerCsvDownload(
-        `northstar-attendance-${DEMO_TODAY_DATE}-demo.csv`,
+        `abc-company-attendance-${DEMO_TODAY_DATE}.csv`,
         ['Employee ID', 'Employee Name', 'Department', 'Date', 'Check-in', 'Check-out', 'Status', 'Working Hours', 'Remarks'],
         attendance.map((r) => [
           r.employeeId,
@@ -92,7 +92,7 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
       );
     } else if (reportKey === 'employees') {
       triggerCsvDownload(
-        'northstar-employee-directory-demo.csv',
+        'abc-company-employee-directory.csv',
         ['Employee ID', 'Full Name', 'Department', 'Designation', 'Email', 'Status', 'Join Date', 'Monthly Base Salary'],
         employees.map((e) => [
           e.id,
@@ -107,7 +107,7 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
       );
     } else if (reportKey === 'payroll') {
       triggerCsvDownload(
-        'northstar-payroll-register-dec-2026-demo.csv',
+        'abc-company-payroll-register-dec-2026.csv',
         ['Employee ID', 'Employee Name', 'Department', 'Pay Period', 'Base Salary', 'Overtime Pay', 'Allowances', 'Deductions', 'Net Pay', 'Status'],
         payrollRecords.map((p) => [
           p.employeeId,
@@ -124,7 +124,7 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
       );
     } else {
       triggerCsvDownload(
-        'northstar-leave-requests-demo.csv',
+        'abc-company-leave-requests.csv',
         ['Request ID', 'Employee ID', 'Employee Name', 'Department', 'Leave Type', 'Start Date', 'End Date', 'Days', 'Status'],
         leaveRequests.map((l) => [
           l.id,
@@ -191,7 +191,7 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
               Today&apos;s Attendance Rate by Department (%)
             </h2>
             <p className="text-xs cb-faint mt-0.5">
-              Live calculation from current session attendance register
+              Calculated from current attendance register
             </p>
           </div>
           <div className="h-60 w-full">
@@ -225,10 +225,10 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
       <div className="cb-pane overflow-hidden">
         <div className="px-6 py-4 border-b border-[var(--cb-line)]">
           <h2 className="text-base font-display font-bold text-[var(--cb-text)]">
-            Executive CSV Report Exports (Client-Side Demo Export)
+            Executive CSV Report Exports
           </h2>
           <p className="text-xs cb-faint mt-0.5">
-            Generates clean CSV spreadsheets directly in your browser from current session records.
+            Generates clean CSV spreadsheets directly from your current records.
           </p>
         </div>
 

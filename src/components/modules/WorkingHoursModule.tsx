@@ -75,7 +75,7 @@ export const WorkingHoursModule: React.FC<WorkingHoursModuleProps> = ({
           tone="sky"
           label="Logged Regular Hours"
           value={`${summary.totalRegular} hrs`}
-          detail="Monitored weekly sample group (10 leads & staff)"
+          detail="Monitored weekly group (10 leads & staff)"
           icon={Clock3}
         />
         <StatCard

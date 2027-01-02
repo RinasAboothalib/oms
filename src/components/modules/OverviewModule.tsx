@@ -608,7 +608,7 @@ export const OverviewModule: React.FC<OverviewModuleProps> = ({
           <div className="divide-y divide-[var(--cb-line)] flex-1">
             {pendingLeaves.length === 0 ? (
               <div className="px-6 py-10 text-center text-xs cb-faint">
-                All pending leave requests have been reviewed for this session.
+                All pending leave requests have been reviewed.
               </div>
             ) : (
               pendingLeaves.map((req) => (

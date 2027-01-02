@@ -306,7 +306,7 @@ export const LeaveManagementModule: React.FC<LeaveManagementModuleProps> = ({
         open={modalOpen}
         onClose={() => setModalOpen(false)}
         title="Log Leave Request"
-        subtitle="Creates a demo leave request in the current browser session."
+        subtitle="Submit a new leave request for review."
       >
         <form onSubmit={handleSubmitRequest} className="space-y-4">
           {formError && (

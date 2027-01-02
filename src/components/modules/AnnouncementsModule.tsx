@@ -187,7 +187,7 @@ export const AnnouncementsModule: React.FC<AnnouncementsModuleProps> = ({
         open={composeOpen}
         onClose={() => setComposeOpen(false)}
         title="Publish Company Announcement"
-        subtitle="Publishes immediately to the session bulletin board."
+        subtitle="Publishes immediately to the company bulletin board."
       >
         <form onSubmit={handlePublish} className="space-y-4">
           {formError && (

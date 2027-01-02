@@ -131,7 +131,7 @@ export const AttendanceModule: React.FC<AttendanceModuleProps> = ({
       workingHours,
       overtimeHours,
       remarks: editRemarks.trim() || 'Updated by HR / MD review',
-      lastModifiedBy: 'Vikram Menon (Demo Session)',
+      lastModifiedBy: 'Vikram Menon',
     });
 
     setEditingRecord(null);

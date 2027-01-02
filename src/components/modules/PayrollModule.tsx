@@ -67,7 +67,7 @@ export const PayrollModule: React.FC<PayrollModuleProps> = ({
           index={0}
           label="Net Monthly Disbursement"
           value={`$${totals.netDisbursement.toLocaleString()}`}
-          detail="December 2026 sample payroll cohort"
+          detail="December 2026 payroll cohort"
           icon={Wallet}
           tone="ocean"
         />
@@ -104,7 +104,7 @@ export const PayrollModule: React.FC<PayrollModuleProps> = ({
             Net Payroll Distribution by Department
           </h2>
           <p className="text-xs cb-faint mt-0.5">
-            December 2026 payroll cycle breakdown (USD · Demo Figures)
+            December 2026 payroll cycle breakdown (USD)
           </p>
         </div>
         <div className="h-56 w-full">
@@ -254,7 +254,7 @@ export const PayrollModule: React.FC<PayrollModuleProps> = ({
       <Modal
         open={selectedPayslip !== null}
         onClose={() => setSelectedPayslip(null)}
-        title="Executive Payslip Preview (Demo)"
+        title="Executive Payslip Preview"
         subtitle={
           selectedPayslip
             ? `${selectedPayslip.employeeName} · ${selectedPayslip.payPeriod}`
@@ -310,9 +310,6 @@ export const PayrollModule: React.FC<PayrollModuleProps> = ({
               </div>
             </div>
 
-            <p className="text-[11px] cb-faint">
-              Demo calculation preview only. Live payroll disbursements and statutory tax filings require backend integration.
-            </p>
           </div>
         )}
       </Modal>

@@ -24,7 +24,6 @@ import {
 } from './data/demoData';
 import { Sidebar } from './components/layout/Sidebar';
 import { TopBar } from './components/layout/TopBar';
-import { DataSourceBanner } from './components/common/DataSourceBanner';
 import { OverviewModule } from './components/modules/OverviewModule';
 import { EmployeesModule } from './components/modules/EmployeesModule';
 import { AttendanceModule } from './components/modules/AttendanceModule';
@@ -34,45 +33,6 @@ import { PayrollModule } from './components/modules/PayrollModule';
 import { AnnouncementsModule } from './components/modules/AnnouncementsModule';
 import { ReportsModule } from './components/modules/ReportsModule';
 import { SettingsModule } from './components/modules/SettingsModule';
-
-const SECTION_HEADINGS: Record<NavSection, { title: string; subtitle: string }> = {
-  overview: {
-    title: 'Executive Overview',
-    subtitle: `Workforce attendance, leave approvals, and daily operations · ${DEMO_TODAY_DATE}`,
-  },
-  employees: {
-    title: 'Employee Directory',
-    subtitle: 'Manage corporate personnel profiles, departments, and status',
-  },
-  attendance: {
-    title: 'Attendance Register',
-    subtitle: 'Daily check-in/out logs, status adjustments, and shift remarks',
-  },
-  leave: {
-    title: 'Leave Management',
-    subtitle: 'Review time-off applications, approvals, and team coverage',
-  },
-  'working-hours': {
-    title: 'Working Hours & Overtime',
-    subtitle: 'Weekly hours distribution and overtime authorization logs',
-  },
-  payroll: {
-    title: 'Salary & Payroll',
-    subtitle: 'Monthly compensation register, allowances, deductions, and payslips',
-  },
-  announcements: {
-    title: 'Company Announcements',
-    subtitle: 'Internal executive bulletins, policy notices, and pinned updates',
-  },
-  reports: {
-    title: 'Analytics & Reports',
-    subtitle: 'Workforce attendance trends and client-side CSV exports',
-  },
-  settings: {
-    title: 'System Settings',
-    subtitle: 'Appearance theme, workweek policies, and Firebase architecture readiness',
-  },
-};
 
 export function App() {
   const [activeSection, setActiveSection] = useState<NavSection>('overview');
@@ -114,7 +74,7 @@ export function App() {
       status: newEmployee.employmentStatus === 'On Leave' ? 'On Leave' : 'Present',
       workingHours: newEmployee.employmentStatus === 'On Leave' ? 0 : 8.1,
       overtimeHours: 0,
-      remarks: 'Added in current demo session',
+      remarks: 'Added to directory',
       isDemoRecord: true,
     };
     setAttendance((prev) => [defaultAttendance, ...prev]);
@@ -128,7 +88,7 @@ export function App() {
     setLeaveRequests((prev) =>
       prev.map((req) =>
         req.id === id
-          ? { ...req, status, reviewedBy: 'Vikram Menon (Demo Session)' }
+          ? { ...req, status, reviewedBy: 'Vikram Menon' }
           : req
       )
     );
@@ -161,8 +121,6 @@ export function App() {
       prev.map((item) => (item.id === id ? { ...item, pinned: !item.pinned } : item))
     );
   };
-
-  const heading = SECTION_HEADINGS[activeSection];
 
   return (
     <MotionConfig reducedMotion="user">
@@ -197,25 +155,12 @@ export function App() {
           }`}
         >
           <TopBar
-            activeSection={activeSection}
             onQuickNavigate={setActiveSection}
             companyName={companySettings.companyName}
-            pendingLeaveCount={pendingLeaveCount}
           />
 
           <main className="flex-1 px-4 sm:px-6 lg:pl-0 lg:pr-7 pb-24 lg:pb-10 pt-2 max-w-[1600px] w-full mx-auto space-y-5">
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 pt-1">
-            <div>
-              <h1 className="text-2xl sm:text-[28px] font-display font-bold tracking-[-0.025em] text-[var(--cb-text)] leading-tight">
-                {heading.title}
-              </h1>
-              <p className="text-xs sm:text-sm cb-muted mt-0.5">{heading.subtitle}</p>
-            </div>
-          </div>
-
-          <DataSourceBanner onOpenArchitecture={() => setActiveSection('settings')} />
-
-          {activeSection === 'overview' && (
+            {activeSection === 'overview' && (
             <OverviewModule
               employees={employees}
               attendance={attendance}

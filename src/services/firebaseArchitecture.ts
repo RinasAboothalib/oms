@@ -57,7 +57,7 @@ export const CURRENT_DATA_MODE: DataModeStatus = {
   firestoreConnected: false,
   label: 'Demo Preview Dataset',
   description:
-    'Displaying realistic fictional records for Northstar Operations Ltd. Edits persist only for this browser session; Firebase Authentication and Cloud Firestore are not connected yet.',
+    'Displaying realistic fictional records for ABC Company. Edits persist only for this browser session; Firebase Authentication and Cloud Firestore are not connected yet.',
 };
 
 export const ROLE_PERMISSION_MATRIX: Array<{

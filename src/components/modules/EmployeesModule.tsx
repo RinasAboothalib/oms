@@ -389,7 +389,7 @@ export const EmployeesModule: React.FC<EmployeesModuleProps> = ({
         open={addModalOpen}
         onClose={() => setAddModalOpen(false)}
         title="Add New Employee"
-        subtitle="Adds a record to the current browser demo session (not persisted to Firestore yet)."
+        subtitle="Create a new employee profile in the directory."
       >
         <form onSubmit={handleCreateEmployee} className="space-y-4">
           {formError && (
@@ -453,7 +453,7 @@ export const EmployeesModule: React.FC<EmployeesModuleProps> = ({
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="jordan.patel@northstar-ops.demo"
+                placeholder="jordan.patel@abc-company.demo"
                 className="cb-input"
               />
             </div>
@@ -525,7 +525,7 @@ export const EmployeesModule: React.FC<EmployeesModuleProps> = ({
               type="submit"
               className="cb-btn cb-btn-ink"
             >
-              Add to Demo Directory
+              Add Employee
             </button>
           </div>
         </form>
