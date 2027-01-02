@@ -6,9 +6,10 @@ import {
   UserCircle2,
   LayoutDashboard,
   LogOut,
+  ShieldCheck,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import type { AppRole, NavSection } from '../../types/oms';
+import { isAdminRole, isSuperAdminRole, type AppRole, type NavSection } from '../../types/oms';
 import { Avatar } from '../common/Avatar';
 import { makeInitials } from '../../utils/dateTime';
 
@@ -36,8 +37,19 @@ export const TopBar: React.FC<TopBarProps> = ({
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
+  const roleTierName =
+    userRole === 'super_admin'
+      ? 'Super Admin'
+      : userRole === 'admin'
+        ? 'Admin'
+        : 'Employee';
   const roleLabel =
-    designation || (userRole === 'admin' ? 'Administrator' : 'Employee');
+    designation ||
+    (userRole === 'super_admin'
+      ? 'Super Admin'
+      : userRole === 'admin'
+        ? 'Administrator'
+        : 'Employee');
   const initials = makeInitials(userName || userEmail);
 
   useEffect(() => {
@@ -153,7 +165,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                         {userName}
                       </div>
                       <div className="text-[11.5px] font-medium text-[var(--cb-primary-ink)] truncate">
-                        {userRole === 'admin' ? 'Admin' : 'Employee'} · {roleLabel}
+                        {roleTierName}{designation ? ` · ${designation}` : ''}
                       </div>
                       <div className="text-[11px] cb-faint truncate mt-0.5">
                         {userEmail}
@@ -170,8 +182,19 @@ export const TopBar: React.FC<TopBarProps> = ({
                       className="w-full flex items-center gap-2.5 px-3 py-2 rounded-[12px] text-[13px] font-medium text-[var(--cb-text)] hover:bg-[var(--cb-well)] transition-colors cursor-pointer"
                     >
                       <LayoutDashboard className="h-4 w-4 cb-muted shrink-0" aria-hidden="true" />
-                      <span>{userRole === 'admin' ? 'Admin Dashboard' : 'My Dashboard'}</span>
+                      <span>{isAdminRole(userRole) ? 'Admin Dashboard' : 'My Dashboard'}</span>
                     </button>
+                    {isSuperAdminRole(userRole) && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => handleNavigate('admin-management')}
+                        className="w-full flex items-center gap-2.5 px-3 py-2 rounded-[12px] text-[13px] font-medium text-[var(--cb-text)] hover:bg-[var(--cb-well)] transition-colors cursor-pointer"
+                      >
+                        <ShieldCheck className="h-4 w-4 cb-muted shrink-0" aria-hidden="true" />
+                        <span>Admin Management</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       role="menuitem"

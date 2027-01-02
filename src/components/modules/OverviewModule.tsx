@@ -29,15 +29,16 @@ import {
   Cell,
 } from 'recharts';
 import { motion } from 'motion/react';
-import type {
-  ActivityLog,
-  Announcement,
-  AppRole,
-  AttendanceRecord,
-  Employee,
-  LeaveRequest,
-  NavSection,
-  WorkingHoursLog,
+import {
+  isAdminRole,
+  type ActivityLog,
+  type Announcement,
+  type AppRole,
+  type AttendanceRecord,
+  type Employee,
+  type LeaveRequest,
+  type NavSection,
+  type WorkingHoursLog,
 } from '../../types/oms';
 import {
   formatSriLankaDateTime,
@@ -87,7 +88,7 @@ export const OverviewModule: React.FC<OverviewModuleProps> = ({
   seeding,
   demoSeeded,
 }) => {
-  const isAdmin = role === 'admin';
+  const isAdmin = isAdminRole(role);
   const today = getSriLankaToday();
   const currentMonth = getMonthPrefix(today);
 

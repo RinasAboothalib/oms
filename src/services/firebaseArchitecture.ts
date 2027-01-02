@@ -1,4 +1,4 @@
-import type { UserRole } from '../types/oms';
+import type { AppRole } from '../types/oms';
 
 /**
  * Active Cloud Firestore collection paths deployed and enforced by firestore.rules.
@@ -14,21 +14,29 @@ export const FIRESTORE_COLLECTIONS = {
   payroll: 'payroll/{recordId}',
   announcements: 'announcements/{announcementId}',
   settings: 'settings/company',
+  securitySettings: 'settings/security',
   activities: 'activities/{activityId}',
 } as const;
 
 export const ROLE_PERMISSION_MATRIX: Array<{
   role: string;
-  key: UserRole;
+  key: AppRole;
   scope: string;
   capabilities: string;
 }> = [
   {
-    role: 'Admin (Managing Director / HR)',
-    key: 'managing_director',
-    scope: 'Company-wide Full Administration',
+    role: 'Super Admin',
+    key: 'super_admin',
+    scope: 'Full Platform & Admin Governance',
     capabilities:
-      'Employee onboarding & deactivation, attendance register CRUD, leave approvals/rejections, overtime sign-off, payroll management, announcements CRUD, settings, demo initialization',
+      'Add, deactivate, reactivate, and remove Admin accounts; promote/demote roles; bootstrap migration control; system settings; plus all Admin operational permissions',
+  },
+  {
+    role: 'Admin',
+    key: 'admin',
+    scope: 'Company Operations Management',
+    capabilities:
+      'Employee onboarding & directory updates, attendance register CRUD, leave approvals/rejections, working hours & overtime sign-off, payroll management, announcements CRUD, reports',
   },
   {
     role: 'Employee',

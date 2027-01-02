@@ -24,11 +24,31 @@ service cloud.firestore {
         request.auth.token.email.lower() == 'rrrinas44@gmail.com';
     }
 
-    function isAdmin() {
-      return isSignedIn() && (
-        isBootstrappedAdmin() ||
-        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+    function isBootstrapAllowed() {
+      return !exists(/databases/$(database)/documents/settings/security) ||
+        get(/databases/$(database)/documents/settings/security).data.bootstrapEmailDisabled != true;
+    }
+
+    function isActiveAdminDoc(uid) {
+      return exists(/databases/$(database)/documents/admins/$(uid)) && (
+        !('status' in get(/databases/$(database)/documents/admins/$(uid)).data) ||
+        get(/databases/$(database)/documents/admins/$(uid)).data.status == 'Active'
       );
+    }
+
+    function isSuperAdmin() {
+      return isSignedIn() && (
+        (isBootstrappedAdmin() && isBootstrapAllowed()) ||
+        (
+          exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
+          get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.status == 'Active' &&
+          get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'super_admin'
+        )
+      );
+    }
+
+    function isAdmin() {
+      return isSuperAdmin() || (isSignedIn() && isActiveAdminDoc(request.auth.uid));
     }
 
     function incoming() {
@@ -63,13 +83,18 @@ service cloud.firestore {
     // Entity Validation Blueprints (synchronized with firebase-blueprint.json)
     // -----------------------------------------------------------------------
     function isValidAdminMarker(data, uid) {
-      return data.keys().hasAll(['uid', 'email', 'grantedBy', 'createdAt']) &&
-        data.keys().hasOnly(['uid', 'email', 'grantedBy', 'createdAt']) &&
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'status', 'grantedBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'status', 'grantedBy', 'lastLoginAt', 'createdAt', 'updatedAt']) &&
         data.uid == uid &&
         isValidStr(data.uid, 1, 128) &&
         isValidStr(data.email, 3, 160) &&
+        isValidStr(data.displayName, 1, 120) &&
+        data.role in ['super_admin', 'admin'] &&
+        data.status in ['Active', 'Inactive'] &&
         isValidStr(data.grantedBy, 2, 160) &&
-        data.createdAt is timestamp;
+        (!('lastLoginAt' in data) || data.lastLoginAt is timestamp) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
     }
 
     function isValidUserAccount(data, uid) {
@@ -79,7 +104,7 @@ service cloud.firestore {
         isValidStr(data.uid, 1, 128) &&
         isValidStr(data.email, 3, 160) &&
         isValidStr(data.displayName, 1, 120) &&
-        data.role in ['admin', 'employee'] &&
+        data.role in ['super_admin', 'admin', 'employee'] &&
         isValidStr(data.employeeId, 0, 64) &&
         isOptStr(data, 'department', 80) &&
         data.status in ['Active', 'Inactive'] &&
@@ -127,7 +152,7 @@ service cloud.firestore {
         data.annualLeaveBalance is number && data.annualLeaveBalance >= 0 && data.annualLeaveBalance <= 365 &&
         data.sickLeaveBalance is number && data.sickLeaveBalance >= 0 && data.sickLeaveBalance <= 365 &&
         isValidStr(data.workSchedule, 0, 80) &&
-        data.role in ['admin', 'employee'] &&
+        data.role in ['super_admin', 'admin', 'employee'] &&
         (!('isDemo' in data) || data.isDemo is bool) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
@@ -334,6 +359,17 @@ service cloud.firestore {
         isOptStr(data, 'updatedBy', 120);
     }
 
+    function isValidSecuritySettings(data) {
+      return data.keys().hasAll(['bootstrapEmailDisabled', 'updatedAt']) &&
+        data.keys().hasOnly(['bootstrapEmailDisabled', 'bootstrapEmail', 'migratedAt', 'migratedByUid', 'updatedBy', 'updatedAt']) &&
+        data.bootstrapEmailDisabled is bool &&
+        isOptStr(data, 'bootstrapEmail', 160) &&
+        (!('migratedAt' in data) || data.migratedAt is timestamp) &&
+        isOptStr(data, 'migratedByUid', 128) &&
+        isOptStr(data, 'updatedBy', 120) &&
+        data.updatedAt is timestamp;
+    }
+
     function isValidActivity(data, activityId) {
       return data.keys().hasAll(['id', 'actorUid', 'actorName', 'action', 'module', 'targetId', 'summary', 'createdAt']) &&
         data.keys().hasOnly(['id', 'actorUid', 'actorName', 'action', 'module', 'targetId', 'summary', 'createdAt']) &&
@@ -357,16 +393,50 @@ service cloud.firestore {
       allow list, write: if false;
     }
 
-    // Admin role markers
+    // Admin accounts & RBAC records (Super Admin manages others; no self-demotion/self-delete)
     match /admins/{uid} {
-      allow get: if isValidId(uid) && isSignedIn() && (request.auth.uid == uid || isAdmin());
-      allow list: if isAdmin();
+      allow get: if isValidId(uid) && isSignedIn() && (request.auth.uid == uid || isSuperAdmin());
+      allow list: if isSuperAdmin();
       allow create: if isValidId(uid) &&
         isValidAdminMarker(incoming(), uid) &&
         incoming().createdAt == request.time &&
-        (isAdmin() || (isBootstrappedAdmin() && request.auth.uid == uid));
-      allow update: if false;
-      allow delete: if isValidId(uid) && isAdmin() && request.auth.uid != uid;
+        incoming().updatedAt == request.time &&
+        (
+          isSuperAdmin() ||
+          (
+            isBootstrappedAdmin() &&
+            isBootstrapAllowed() &&
+            request.auth.uid == uid &&
+            incoming().role == 'super_admin' &&
+            incoming().status == 'Active'
+          )
+        );
+      allow update: if isValidId(uid) &&
+        isValidAdminMarker(incoming(), uid) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().uid == existing().uid &&
+        incoming().grantedBy == existing().grantedBy &&
+        (
+          // Super Admin managing another Admin account
+          (isSuperAdmin() && request.auth.uid != uid) ||
+          // Super Admin updating own profile/login metadata without demoting or deactivating self
+          (
+            isSuperAdmin() &&
+            request.auth.uid == uid &&
+            incoming().role == 'super_admin' &&
+            incoming().status == 'Active'
+          ) ||
+          // Ordinary Admin updating only own email/displayName/lastLoginAt metadata
+          (
+            isAdmin() &&
+            request.auth.uid == uid &&
+            incoming().role == existing().role &&
+            incoming().status == existing().status &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['email', 'displayName', 'lastLoginAt', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(uid) && isSuperAdmin() && request.auth.uid != uid;
     }
 
     // User account mapping (PII protected & role-locked)
@@ -378,12 +448,20 @@ service cloud.firestore {
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
         (
-          isAdmin() ||
+          isSuperAdmin() ||
           (
             isSignedIn() &&
             request.auth.uid == uid &&
-            incoming().role == 'employee' &&
-            incoming().status == 'Active'
+            incoming().status == 'Active' &&
+            (
+              incoming().role == 'employee' ||
+              (
+                incoming().role == 'admin' &&
+                exists(/databases/$(database)/documents/admins/$(uid)) &&
+                get(/databases/$(database)/documents/admins/$(uid)).data.status == 'Active' &&
+                get(/databases/$(database)/documents/admins/$(uid)).data.role == 'admin'
+              )
+            )
           )
         );
       allow update: if isValidId(uid) &&
@@ -391,16 +469,16 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
         (
-          isAdmin() ||
+          isSuperAdmin() ||
           (
             isSignedIn() &&
             request.auth.uid == uid &&
             incoming().role == existing().role &&
             incoming().status == existing().status &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoUrl', 'employeeId', 'department', 'updatedAt'])
+            incoming().diff(existing()).affectedKeys().hasOnly(['email', 'displayName', 'photoUrl', 'employeeId', 'department', 'updatedAt'])
           )
         );
-      allow delete: if isValidId(uid) && isAdmin();
+      allow delete: if isValidId(uid) && isSuperAdmin();
     }
 
     // Employees directory (PII strictly isolated: Admin or owning employee only)
@@ -610,14 +688,23 @@ service cloud.firestore {
       allow delete: if isValidId(announcementId) && isAdmin();
     }
 
-    // Company Settings (Readable by signed-in users; Admin write only)
-    match /settings/{settingId} {
-      allow get: if isValidId(settingId) && isSignedIn();
+    // Company Settings (Readable by signed-in users; Super Admin write only)
+    match /settings/company {
+      allow get: if isSignedIn();
       allow list: if isAdmin();
-      allow create, update: if isValidId(settingId) &&
-        isValidSettings(incoming()) &&
+      allow create, update: if isValidSettings(incoming()) &&
         incoming().updatedAt == request.time &&
-        isAdmin();
+        isSuperAdmin();
+      allow delete: if false;
+    }
+
+    // Security & Bootstrap Migration Settings (Super Admin write only)
+    match /settings/security {
+      allow get: if isSignedIn() && (isSuperAdmin() || isBootstrappedAdmin());
+      allow list: if isSuperAdmin();
+      allow create, update: if isValidSecuritySettings(incoming()) &&
+        incoming().updatedAt == request.time &&
+        isSuperAdmin();
       allow delete: if false;
     }
 
@@ -629,7 +716,11 @@ service cloud.firestore {
         isValidActivity(incoming(), activityId) &&
         incoming().createdAt == request.time &&
         isSignedIn() &&
-        incoming().actorUid == request.auth.uid;
+        incoming().actorUid == request.auth.uid &&
+        (
+          isAdmin() ||
+          (incoming().module == 'Leave' && incoming().action == 'SUBMIT_LEAVE')
+        );
       allow update, delete: if false;
     }
   }

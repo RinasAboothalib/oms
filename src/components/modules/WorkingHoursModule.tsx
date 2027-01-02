@@ -19,13 +19,14 @@ import {
   CartesianGrid,
   Tooltip,
 } from 'recharts';
-import type {
-  AppRole,
-  AttendanceRecord,
-  CompanySettings,
-  Department,
-  Employee,
-  WorkingHoursLog,
+import {
+  isAdminRole,
+  type AppRole,
+  type AttendanceRecord,
+  type CompanySettings,
+  type Department,
+  type Employee,
+  type WorkingHoursLog,
 } from '../../types/oms';
 import { StatCard } from '../common/StatCard';
 import { Select } from '../common/Select';
@@ -62,7 +63,7 @@ export const WorkingHoursModule: React.FC<WorkingHoursModuleProps> = ({
   onSaveWorkingHours,
   onSyncFromAttendance,
 }) => {
-  const isAdmin = role === 'admin';
+  const isAdmin = isAdminRole(role);
   const today = getSriLankaToday();
   const [searchQuery, setSearchQuery] = useState('');
   const [departmentFilter, setDepartmentFilter] = useState<'All' | Department>('All');

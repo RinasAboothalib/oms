@@ -12,10 +12,11 @@ import {
   UserCircle2,
   MoreHorizontal,
   ChevronRight,
+  ShieldCheck,
   X,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import type { AppRole, NavSection } from '../../types/oms';
+import { isAdminRole, isSuperAdminRole, type AppRole, type NavSection } from '../../types/oms';
 
 interface SidebarProps {
   role: AppRole;
@@ -33,6 +34,7 @@ interface NavItem {
   label: string;
   icon: React.ComponentType<{ className?: string }>;
   adminOnly?: boolean;
+  superAdminOnly?: boolean;
 }
 
 const ALL_NAV_ITEMS: NavItem[] = [
@@ -44,6 +46,7 @@ const ALL_NAV_ITEMS: NavItem[] = [
   { id: 'payroll', label: 'Salary & Payroll', icon: Wallet },
   { id: 'announcements', label: 'Announcements', icon: Megaphone },
   { id: 'reports', label: 'Reports', icon: BarChart3, adminOnly: true },
+  { id: 'admin-management', label: 'Admin Management', icon: ShieldCheck, superAdminOnly: true },
   { id: 'profile', label: 'My Profile', icon: UserCircle2 },
   { id: 'settings', label: 'Settings', icon: Settings },
 ];
@@ -63,13 +66,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const dockRef = useRef<HTMLElement>(null);
 
   const navItems = useMemo(
-    () => ALL_NAV_ITEMS.filter((item) => !item.adminOnly || role === 'admin'),
+    () =>
+      ALL_NAV_ITEMS.filter((item) => {
+        if (item.superAdminOnly) return isSuperAdminRole(role);
+        if (item.adminOnly) return isAdminRole(role);
+        return true;
+      }),
     [role]
   );
 
   const mobilePrimaryIds = useMemo<NavSection[]>(
     () =>
-      role === 'admin'
+      isAdminRole(role)
         ? ['overview', 'employees', 'attendance', 'leave']
         : ['overview', 'attendance', 'leave', 'profile'],
     [role]

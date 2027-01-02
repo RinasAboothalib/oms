@@ -1,10 +1,15 @@
 import { getApp, getApps, initializeApp } from 'firebase/app';
 import {
+  EmailAuthProvider,
   GoogleAuthProvider,
   createUserWithEmailAndPassword,
   getAuth,
+  reauthenticateWithCredential,
+  reauthenticateWithPopup,
   sendPasswordResetEmail,
   signOut,
+  updatePassword,
+  verifyBeforeUpdateEmail,
 } from 'firebase/auth';
 import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
@@ -91,6 +96,12 @@ export function parseFriendlyError(error: unknown): string {
   }
   if (raw.includes('auth/email-already-in-use')) {
     return 'An account with this email address already exists.';
+  }
+  if (raw.includes('auth/weak-password')) {
+    return 'Password is too weak. Please use at least 8 characters including letters and numbers.';
+  }
+  if (raw.includes('auth/requires-recent-login')) {
+    return 'For security, please re-enter your current password or sign out and sign back in before retrying.';
   }
   if (raw.includes('auth/popup-closed-by-user')) {
     return 'Sign-in window was closed before finishing.';
@@ -190,6 +201,113 @@ export async function provisionEmployeeAuthAccount(email: string): Promise<Provi
       error: parseFriendlyError(error),
     };
   }
+}
+
+/**
+ * Attempts to provision a Firebase Auth user using an isolated secondary app instance
+ * so the currently signed-in Super Admin session is never interrupted.
+ * Note: Requires Email/Password provider enabled in Firebase Console.
+ */
+export async function provisionAdminAuthAccount(email: string): Promise<ProvisionResult> {
+  const secondaryName = 'oms-admin-provisioner';
+  const secondaryApp = getApps().some((a) => a.name === secondaryName)
+    ? getApp(secondaryName)
+    : initializeApp(firebaseConfig, secondaryName);
+  const secondaryAuth = getAuth(secondaryApp);
+  const normalizedEmail = email.trim().toLowerCase();
+
+  try {
+    const cred = await createUserWithEmailAndPassword(
+      secondaryAuth,
+      normalizedEmail,
+      generateEphemeralPassword()
+    );
+    let resetEmailSent = false;
+    try {
+      await sendPasswordResetEmail(secondaryAuth, normalizedEmail);
+      resetEmailSent = true;
+    } catch {
+      resetEmailSent = false;
+    }
+    await signOut(secondaryAuth);
+    return { uid: cred.user.uid, resetEmailSent };
+  } catch (error) {
+    try {
+      await signOut(secondaryAuth);
+    } catch {
+      // ignore cleanup failure
+    }
+    return {
+      uid: '',
+      resetEmailSent: false,
+      error: parseFriendlyError(error),
+    };
+  }
+}
+
+export function getCurrentAuthProviders(): string[] {
+  return auth.currentUser?.providerData?.map((p) => p.providerId) ?? [];
+}
+
+export async function sendOwnPasswordReset(email?: string): Promise<void> {
+  const target = (email ?? auth.currentUser?.email ?? '').trim().toLowerCase();
+  if (!target) {
+    throw new Error('No email address is associated with this account.');
+  }
+  await sendPasswordResetEmail(auth, target);
+}
+
+export async function changeOwnPassword(
+  currentPassword: string,
+  newPassword: string
+): Promise<void> {
+  const user = auth.currentUser;
+  if (!user || !user.email) {
+    throw new Error('No authenticated email account found.');
+  }
+  const providers = user.providerData.map((p) => p.providerId);
+  if (!providers.includes('password')) {
+    throw new Error(
+      'Your account currently uses Google Sign-In. Use "Send Password Reset Email" to set a password, or manage your password in your Google Account.'
+    );
+  }
+  if (!currentPassword) {
+    throw new Error('Please enter your current password.');
+  }
+  if (newPassword.length < 8) {
+    throw new Error('New password must be at least 8 characters long.');
+  }
+  const credential = EmailAuthProvider.credential(user.email, currentPassword);
+  await reauthenticateWithCredential(user, credential);
+  await updatePassword(user, newPassword);
+}
+
+export async function changeOwnEmail(
+  currentPassword: string,
+  newEmail: string
+): Promise<void> {
+  const user = auth.currentUser;
+  if (!user || !user.email) {
+    throw new Error('No authenticated email account found.');
+  }
+  const trimmed = newEmail.trim().toLowerCase();
+  if (!trimmed || !trimmed.includes('@')) {
+    throw new Error('Please enter a valid new email address.');
+  }
+  if (trimmed === user.email.toLowerCase()) {
+    throw new Error('The new email address must be different from your current email.');
+  }
+  const providers = user.providerData.map((p) => p.providerId);
+  if (providers.includes('password')) {
+    if (!currentPassword) {
+      throw new Error('Please enter your current password to confirm your email change.');
+    }
+    const credential = EmailAuthProvider.credential(user.email, currentPassword);
+    await reauthenticateWithCredential(user, credential);
+  } else if (providers.includes('google.com')) {
+    await reauthenticateWithPopup(user, googleProvider);
+  }
+  await verifyBeforeUpdateEmail(user, trimmed);
 }
 
 export { firebaseConfig };

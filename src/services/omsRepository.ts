@@ -21,18 +21,24 @@ import {
   handleFirestoreError,
 } from './firebase';
 import { DEFAULT_COMPANY_SETTINGS, buildDemoSeedPayload } from './seedData';
-import type {
-  ActivityLog,
-  Announcement,
-  AppRole,
-  AttendanceRecord,
-  CompanySettings,
-  DepartmentRecord,
-  Employee,
-  LeaveRequest,
-  PayrollRecord,
-  UserAccount,
-  WorkingHoursLog,
+import {
+  isAdminRole,
+  isSuperAdminRole,
+  type ActivityLog,
+  type AdminRecord,
+  type AdminRole,
+  type AdminStatus,
+  type Announcement,
+  type AppRole,
+  type AttendanceRecord,
+  type CompanySettings,
+  type DepartmentRecord,
+  type Employee,
+  type LeaveRequest,
+  type PayrollRecord,
+  type SecuritySettings,
+  type UserAccount,
+  type WorkingHoursLog,
 } from '../types/oms';
 import { makeInitials } from '../utils/dateTime';
 
@@ -82,9 +88,11 @@ export interface ResolvedSession {
 
 /**
  * Resolves the signed-in Firebase Auth user's real role from Firestore.
- * - Bootstrapped admin email (verified!) claims `/admins/{uid}` once automatically.
+ * - Bootstrapped admin email (verified!) claims `/admins/{uid}` as super_admin ONLY while
+ *   `settings/security.bootstrapEmailDisabled != true`.
+ * - Legacy `/admins/{uid}` docs without `role`/`status` are gracefully upgraded on login.
+ * - Deactivated admins (`status === 'Inactive'`) drop to `'employee'` permissions immediately.
  * - Non-admins NEVER obtain Admin privileges from frontend state.
- * - Pre-created employee profiles are safely bound to the user's UID on verified email match.
  */
 export async function resolveUserSession(user: User): Promise<ResolvedSession> {
   const uid = user.uid;
@@ -92,22 +100,93 @@ export async function resolveUserSession(user: User): Promise<ResolvedSession> {
   const emailVerified = user.emailVerified;
   const displayName = clampStr(user.displayName || email.split('@')[0] || 'User', 120);
 
-  let isAdmin = false;
+  let resolvedRole: AppRole = 'employee';
+  const isBootstrapCandidate =
+    emailVerified && email === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase();
 
-  // 1. Check existing admin marker
+  let bootstrapAllowed = true;
+  if (isBootstrapCandidate) {
+    try {
+      const secSnap = await getDoc(doc(db, 'settings', 'security'));
+      if (secSnap.exists() && secSnap.data().bootstrapEmailDisabled === true) {
+        bootstrapAllowed = false;
+      }
+    } catch {
+      // If security doc does not exist or cannot be read, keep default behavior guarded by rules
+      bootstrapAllowed = true;
+    }
+  }
+
+  // 1. Check existing admin record & bootstrap claim
   try {
-    const adminSnap = await getDoc(doc(db, 'admins', uid));
+    const adminRef = doc(db, 'admins', uid);
+    const adminSnap = await getDoc(adminRef);
     if (adminSnap.exists()) {
-      isAdmin = true;
-    } else if (emailVerified && email === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase()) {
-      // Claim bootstrapped admin marker
-      await setDoc(doc(db, 'admins', uid), {
+      const data = adminSnap.data();
+      const status: AdminStatus = data.status === 'Inactive' ? 'Inactive' : 'Active';
+      const storedRole: AdminRole =
+        data.role === 'super_admin' || (!data.role && isBootstrapCandidate && bootstrapAllowed)
+          ? 'super_admin'
+          : 'admin';
+
+      if (isBootstrapCandidate && bootstrapAllowed) {
+        resolvedRole = 'super_admin';
+        // Upgrade legacy bootstrap doc or refresh login timestamp + email/name
+        await updateDoc(adminRef, {
+          email: clampStr(email, 160),
+          displayName: clampStr(data.displayName || displayName, 120),
+          role: 'super_admin',
+          status: 'Active',
+          lastLoginAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      } else if (status === 'Active') {
+        resolvedRole = storedRole;
+        const needsSchemaUpgrade = !data.role || !data.status || !data.displayName || !data.updatedAt;
+        if (needsSchemaUpgrade) {
+          // Legacy marker created before role/status schema
+          try {
+            await updateDoc(adminRef, {
+              email: clampStr(email, 160),
+              displayName: clampStr(data.displayName || displayName, 120),
+              role: storedRole,
+              status: 'Active',
+              lastLoginAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+          } catch {
+            // Non-fatal if rules require Super Admin for schema upgrade
+          }
+        } else {
+          try {
+            await updateDoc(adminRef, {
+              email: clampStr(email || data.email, 160),
+              displayName: clampStr(data.displayName || displayName, 120),
+              lastLoginAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+          } catch {
+            // Non-fatal metadata update
+          }
+        }
+      } else {
+        // Inactive admin has no admin access
+        resolvedRole = 'employee';
+      }
+    } else if (isBootstrapCandidate && bootstrapAllowed) {
+      // Claim bootstrapped super_admin record once
+      await setDoc(adminRef, {
         uid,
-        email,
+        email: clampStr(email, 160),
+        displayName,
+        role: 'super_admin',
+        status: 'Active',
         grantedBy: 'bootstrap-system',
+        lastLoginAt: serverTimestamp(),
         createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
       });
-      isAdmin = true;
+      resolvedRole = 'super_admin';
     }
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, `admins/${uid}`);
@@ -124,7 +203,12 @@ export async function resolveUserSession(user: User): Promise<ResolvedSession> {
     const byUidSnap = await getDocs(byUidQ);
     if (!byUidSnap.empty) {
       const d = byUidSnap.docs[0];
-      employee = { ...(d.data() as Employee), id: d.id, createdAt: tsToIso(d.data().createdAt), updatedAt: tsToIso(d.data().updatedAt) };
+      employee = {
+        ...(d.data() as Employee),
+        id: d.id,
+        createdAt: tsToIso(d.data().createdAt),
+        updatedAt: tsToIso(d.data().updatedAt),
+      };
     } else if (emailVerified && email) {
       const byEmailQ = query(
         collection(db, 'employees'),
@@ -141,9 +225,20 @@ export async function resolveUserSession(user: User): Promise<ResolvedSession> {
             uid,
             updatedAt: serverTimestamp(),
           });
-          employee = { ...data, id: d.id, uid, createdAt: tsToIso(data.createdAt), updatedAt: new Date().toISOString() };
+          employee = {
+            ...data,
+            id: d.id,
+            uid,
+            createdAt: tsToIso(data.createdAt),
+            updatedAt: new Date().toISOString(),
+          };
         } else if (data.uid === uid) {
-          employee = { ...data, id: d.id, createdAt: tsToIso(data.createdAt), updatedAt: tsToIso(data.updatedAt) };
+          employee = {
+            ...data,
+            id: d.id,
+            createdAt: tsToIso(data.createdAt),
+            updatedAt: tsToIso(data.updatedAt),
+          };
         }
       }
     }
@@ -151,7 +246,7 @@ export async function resolveUserSession(user: User): Promise<ResolvedSession> {
     handleFirestoreError(error, OperationType.LIST, 'employees');
   }
 
-  const role: AppRole = isAdmin ? 'admin' : 'employee';
+  const role: AppRole = resolvedRole;
 
   // 3. Upsert /users/{uid} record
   const userRef = doc(db, 'users', uid);
@@ -175,7 +270,7 @@ export async function resolveUserSession(user: User): Promise<ResolvedSession> {
       userAccount = {
         uid,
         email,
-        displayName: (employee?.fullName || displayName),
+        displayName: employee?.fullName || displayName,
         role,
         employeeId: employee?.employeeId ?? '',
         department: employee?.department,
@@ -184,22 +279,23 @@ export async function resolveUserSession(user: User): Promise<ResolvedSession> {
       };
     } else {
       const existing = existingSnap.data() as UserAccount;
-      // Preserve admin role if user has marker; never let non-admin escalate
       const updates: Record<string, unknown> = {
+        email: clampStr(email || existing.email, 160),
         displayName: employee?.fullName || existing.displayName || displayName,
         employeeId: employee?.employeeId ?? existing.employeeId ?? '',
         department: employee?.department ?? existing.department ?? '',
         photoUrl: sanitizeHttpUrl(user.photoURL || existing.photoUrl || undefined, 500),
         updatedAt: serverTimestamp(),
       };
-      if (isAdmin && existing.role !== 'admin') {
-        updates.role = 'admin';
+      // Super Admin may synchronize their own role field
+      if (isSuperAdminRole(role) && existing.role !== 'super_admin') {
+        updates.role = 'super_admin';
       }
       await updateDoc(userRef, updates);
       userAccount = {
         ...existing,
         ...updates,
-        role: isAdmin ? 'admin' : existing.role,
+        role, // Session authority always derives from /admins/{uid}, never stale /users/{uid}
         createdAt: tsToIso(existing.createdAt),
         updatedAt: new Date().toISOString(),
       };
@@ -231,7 +327,7 @@ export async function loadWorkspaceData(
   role: AppRole,
   uid: string
 ): Promise<WorkspaceSnapshot> {
-  const isAdmin = role === 'admin';
+  const isAdmin = isAdminRole(role);
 
   // Settings (readable by all signed-in users)
   let settings: CompanySettings = DEFAULT_COMPANY_SETTINGS;
@@ -1183,5 +1279,310 @@ export async function initializeDemoDatasetInFirestore(
     return { alreadySeeded: false, count };
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, 'batch:seedDemoDataset');
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Admin Account & Security Governance (Super Admin Only)
+// ---------------------------------------------------------------------------
+export async function loadAdmins(): Promise<AdminRecord[]> {
+  try {
+    const snap = await getDocs(query(collection(db, 'admins'), limit(100)));
+    return snap.docs
+      .map((d) => {
+        const data = d.data();
+        return {
+          uid: data.uid || d.id,
+          email: data.email || '',
+          displayName: data.displayName || data.email || 'Administrator',
+          role: (data.role === 'super_admin' ? 'super_admin' : 'admin') as AdminRole,
+          status: (data.status === 'Inactive' ? 'Inactive' : 'Active') as AdminStatus,
+          grantedBy: data.grantedBy || 'system',
+          lastLoginAt: tsToIso(data.lastLoginAt),
+          createdAt: tsToIso(data.createdAt),
+          updatedAt: tsToIso(data.updatedAt),
+        };
+      })
+      .sort((a, b) => {
+        if (a.role !== b.role) return a.role === 'super_admin' ? -1 : 1;
+        return a.displayName.localeCompare(b.displayName);
+      });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'admins');
+  }
+}
+
+export async function loadSecuritySettings(): Promise<SecuritySettings> {
+  try {
+    const snap = await getDoc(doc(db, 'settings', 'security'));
+    if (!snap.exists()) {
+      return {
+        bootstrapEmailDisabled: false,
+        bootstrapEmail: BOOTSTRAPPED_ADMIN_EMAIL,
+      };
+    }
+    const data = snap.data();
+    return {
+      bootstrapEmailDisabled: data.bootstrapEmailDisabled === true,
+      bootstrapEmail: data.bootstrapEmail || BOOTSTRAPPED_ADMIN_EMAIL,
+      migratedAt: tsToIso(data.migratedAt),
+      migratedByUid: data.migratedByUid,
+      updatedBy: data.updatedBy,
+      updatedAt: tsToIso(data.updatedAt),
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, 'settings/security');
+  }
+}
+
+export async function createAdminRecord(
+  input: {
+    uid: string;
+    email: string;
+    displayName: string;
+    role: AdminRole;
+  },
+  actorUid: string,
+  actorName: string
+): Promise<void> {
+  const uid = cleanId(input.uid);
+  const email = clampStr(input.email.toLowerCase(), 160);
+  const displayName = clampStr(input.displayName, 120);
+  if (!uid || !email || !displayName) {
+    throw new Error('UID, name, and email are required to create an admin account.');
+  }
+
+  try {
+    await setDoc(doc(db, 'admins', uid), {
+      uid,
+      email,
+      displayName,
+      role: input.role,
+      status: 'Active',
+      grantedBy: clampStr(actorName || actorUid, 160),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+
+    // Keep /users/{uid} role synchronized (create if absent, update if present)
+    const userRef = doc(db, 'users', uid);
+    const userSnap = await getDoc(userRef);
+    if (userSnap.exists()) {
+      await updateDoc(userRef, {
+        email,
+        displayName,
+        role: input.role,
+        status: 'Active',
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(userRef, {
+        uid,
+        email,
+        displayName,
+        role: input.role,
+        employeeId: '',
+        department: '',
+        status: 'Active',
+        photoUrl: '',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    await logActivity(
+      actorUid,
+      actorName,
+      'CREATE_ADMIN',
+      'Admins',
+      uid,
+      `Granted ${input.role === 'super_admin' ? 'Super Admin' : 'Admin'} access to ${displayName} (${email})`
+    );
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `admins/${uid}`);
+  }
+}
+
+export async function updateAdminRecord(
+  target: AdminRecord,
+  updates: {
+    displayName?: string;
+    email?: string;
+    role?: AdminRole;
+    status?: AdminStatus;
+  },
+  allAdmins: AdminRecord[],
+  actorUid: string,
+  actorName: string
+): Promise<void> {
+  const nextRole: AdminRole = updates.role ?? target.role;
+  const nextStatus: AdminStatus = updates.status ?? target.status;
+
+  // Safeguard: never allow self-demotion or self-deactivation
+  if (target.uid === actorUid && (nextRole !== 'super_admin' || nextStatus !== 'Active')) {
+    throw new Error('You cannot demote or deactivate your own active Super Admin account.');
+  }
+
+  // Safeguard: never leave zero active Super Admins
+  const activeSuperAdminsAfter = allAdmins.filter((a) => {
+    const r = a.uid === target.uid ? nextRole : a.role;
+    const s = a.uid === target.uid ? nextStatus : a.status;
+    return r === 'super_admin' && s === 'Active';
+  });
+  if (activeSuperAdminsAfter.length === 0) {
+    throw new Error('Cannot complete this change: at least one active Super Admin must remain.');
+  }
+
+  const displayName = clampStr(updates.displayName ?? target.displayName, 120);
+  const email = clampStr((updates.email ?? target.email).toLowerCase(), 160);
+
+  try {
+    await updateDoc(doc(db, 'admins', target.uid), {
+      displayName,
+      email,
+      role: nextRole,
+      status: nextStatus,
+      updatedAt: serverTimestamp(),
+    });
+
+    // Keep /users/{uid} synchronized when doc exists
+    const userRef = doc(db, 'users', target.uid);
+    const userSnap = await getDoc(userRef);
+    if (userSnap.exists()) {
+      await updateDoc(userRef, {
+        displayName,
+        email,
+        role: nextStatus === 'Active' ? nextRole : 'employee',
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    let action = 'UPDATE_ADMIN';
+    let summary = `Updated admin account ${displayName} (${email})`;
+    if (nextStatus !== target.status) {
+      action = nextStatus === 'Inactive' ? 'DEACTIVATE_ADMIN' : 'REACTIVATE_ADMIN';
+      summary = `${nextStatus === 'Inactive' ? 'Deactivated' : 'Reactivated'} admin ${displayName} (${email})`;
+    } else if (nextRole !== target.role) {
+      action = 'CHANGE_ADMIN_ROLE';
+      summary = `Changed role for ${displayName} to ${nextRole === 'super_admin' ? 'Super Admin' : 'Admin'}`;
+    }
+
+    await logActivity(actorUid, actorName, action, 'Admins', target.uid, summary);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `admins/${target.uid}`);
+  }
+}
+
+export async function deleteAdminRecord(
+  target: AdminRecord,
+  allAdmins: AdminRecord[],
+  actorUid: string,
+  actorName: string
+): Promise<void> {
+  if (target.uid === actorUid) {
+    throw new Error('You cannot remove your own active Super Admin privileges.');
+  }
+
+  const remainingActiveSuperAdmins = allAdmins.filter(
+    (a) => a.uid !== target.uid && a.role === 'super_admin' && a.status === 'Active'
+  );
+  if (target.role === 'super_admin' && target.status === 'Active' && remainingActiveSuperAdmins.length === 0) {
+    throw new Error('Cannot remove the last active Super Admin. Promote another admin first.');
+  }
+
+  try {
+    await deleteDoc(doc(db, 'admins', target.uid));
+
+    // Demote corresponding /users/{uid} record back to employee if it exists
+    const userRef = doc(db, 'users', target.uid);
+    const userSnap = await getDoc(userRef);
+    if (userSnap.exists()) {
+      await updateDoc(userRef, {
+        role: 'employee',
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    await logActivity(
+      actorUid,
+      actorName,
+      'REMOVE_ADMIN',
+      'Admins',
+      target.uid,
+      `Removed admin privileges for ${target.displayName} (${target.email})`
+    );
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `admins/${target.uid}`);
+  }
+}
+
+export async function syncOwnAdminMetadata(
+  uid: string,
+  email: string,
+  displayName: string
+): Promise<void> {
+  const cleanEmail = clampStr(email.toLowerCase(), 160);
+  const cleanName = clampStr(displayName, 120);
+  try {
+    const adminRef = doc(db, 'admins', uid);
+    const adminSnap = await getDoc(adminRef);
+    if (adminSnap.exists()) {
+      await updateDoc(adminRef, {
+        email: cleanEmail,
+        displayName: cleanName,
+        updatedAt: serverTimestamp(),
+      });
+    }
+    const userRef = doc(db, 'users', uid);
+    const userSnap = await getDoc(userRef);
+    if (userSnap.exists()) {
+      await updateDoc(userRef, {
+        email: cleanEmail,
+        displayName: cleanName,
+        updatedAt: serverTimestamp(),
+      });
+    }
+    await logActivity(uid, cleanName, 'UPDATE_ADMIN_PROFILE', 'Admins', uid, `Updated own account metadata (${cleanEmail})`);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `admins/${uid}`);
+  }
+}
+
+export async function disableBootstrapEmailAuthorization(
+  allAdmins: AdminRecord[],
+  actorUid: string,
+  actorName: string
+): Promise<void> {
+  const verifiedReplacementSuperAdmins = allAdmins.filter(
+    (a) =>
+      a.role === 'super_admin' &&
+      a.status === 'Active' &&
+      a.email.toLowerCase() !== BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase()
+  );
+  if (verifiedReplacementSuperAdmins.length === 0) {
+    throw new Error(
+      'Provision and verify at least one active replacement Super Admin account before disabling email-based bootstrap access.'
+    );
+  }
+
+  try {
+    await setDoc(doc(db, 'settings', 'security'), {
+      bootstrapEmailDisabled: true,
+      bootstrapEmail: BOOTSTRAPPED_ADMIN_EMAIL,
+      migratedAt: serverTimestamp(),
+      migratedByUid: clampStr(actorUid, 128),
+      updatedBy: clampStr(actorName, 120),
+      updatedAt: serverTimestamp(),
+    });
+    await logActivity(
+      actorUid,
+      actorName,
+      'DISABLE_BOOTSTRAP_EMAIL',
+      'Security',
+      'security',
+      `Disabled hardcoded bootstrap email access for ${BOOTSTRAPPED_ADMIN_EMAIL}; switched to UID-based authorization`
+    );
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'settings/security');
   }
 }

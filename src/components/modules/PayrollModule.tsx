@@ -18,7 +18,7 @@ import {
   CartesianGrid,
   Tooltip,
 } from 'recharts';
-import type { AppRole, CompanySettings, PayrollRecord, PayrollStatus } from '../../types/oms';
+import { isAdminRole, type AppRole, type CompanySettings, type PayrollRecord, type PayrollStatus } from '../../types/oms';
 import { StatCard } from '../common/StatCard';
 import { StatusText } from '../common/StatusText';
 import { Modal } from '../common/Modal';
@@ -41,7 +41,7 @@ export const PayrollModule: React.FC<PayrollModuleProps> = ({
   onUpdatePayrollStatus,
   onGeneratePayroll,
 }) => {
-  const isAdmin = role === 'admin';
+  const isAdmin = isAdminRole(role);
   const currency = settings.currency || 'LKR';
   const today = getSriLankaToday();
 

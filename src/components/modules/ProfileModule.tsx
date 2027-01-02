@@ -9,16 +9,18 @@ import {
   Phone,
   Home,
 } from 'lucide-react';
-import type { AppRole, Employee, UserAccount } from '../../types/oms';
+import { isAdminRole, type AppRole, type Employee, type UserAccount } from '../../types/oms';
 import { Avatar } from '../common/Avatar';
 import { StatusText } from '../common/StatusText';
 import { makeInitials } from '../../utils/dateTime';
+import { AccountCredentialsPanel } from './AccountCredentialsPanel';
 
 interface ProfileModuleProps {
   role: AppRole;
   userAccount: UserAccount;
   employee: Employee | null;
   onUpdateOwnPersonalInfo: (fields: { phone: string; address: string; avatarUrl: string }) => Promise<void>;
+  onSyncOwnMetadata?: (email: string, displayName: string) => Promise<void>;
 }
 
 export const ProfileModule: React.FC<ProfileModuleProps> = ({
@@ -26,6 +28,7 @@ export const ProfileModule: React.FC<ProfileModuleProps> = ({
   userAccount,
   employee,
   onUpdateOwnPersonalInfo,
+  onSyncOwnMetadata,
 }) => {
   const [phone, setPhone] = useState(employee?.phone ?? '');
   const [address, setAddress] = useState(employee?.address ?? '');
@@ -97,7 +100,13 @@ export const ProfileModule: React.FC<ProfileModuleProps> = ({
               {employee && <StatusText status={employee.employmentStatus} />}
             </div>
             <p className="text-sm cb-muted">
-              {employee ? `${employee.designation} · ${employee.department}` : role === 'admin' ? 'System Administrator' : 'Pending Employee Onboarding'}
+              {employee
+                ? `${employee.designation} · ${employee.department}`
+                : role === 'super_admin'
+                  ? 'Super Administrator'
+                  : isAdminRole(role)
+                    ? 'System Administrator'
+                    : 'Pending Employee Onboarding'}
             </p>
             <p className="text-xs cb-faint mt-0.5 flex items-center gap-1.5">
               <Mail className="h-3.5 w-3.5" />
@@ -110,8 +119,8 @@ export const ProfileModule: React.FC<ProfileModuleProps> = ({
           <div className="text-base font-display font-bold text-[var(--cb-text)] tabular-nums">
             {employee?.employeeId ?? 'Not Linked'}
           </div>
-          <div className="mt-1 text-[var(--cb-primary-ink)] font-semibold capitalize">
-            Role: {role}
+          <div className="mt-1 text-[var(--cb-primary-ink)] font-semibold">
+            Role: {role === 'super_admin' ? 'Super Admin' : role === 'admin' ? 'Admin' : 'Employee'}
           </div>
         </div>
       </section>
@@ -252,6 +261,13 @@ export const ProfileModule: React.FC<ProfileModuleProps> = ({
           </div>
         </div>
       )}
+
+      <AccountCredentialsPanel
+        role={role}
+        currentEmail={userAccount.email}
+        currentDisplayName={displayName}
+        onSyncMetadata={isAdminRole(role) ? onSyncOwnMetadata : undefined}
+      />
     </div>
   );
 };

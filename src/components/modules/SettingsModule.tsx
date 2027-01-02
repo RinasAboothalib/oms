@@ -10,11 +10,12 @@ import {
   Loader2,
   Lock,
 } from 'lucide-react';
-import type {
-  AppRole,
-  CompanySettings,
-  CorbelPalette,
-  CorbelTheme,
+import {
+  isSuperAdminRole,
+  type AppRole,
+  type CompanySettings,
+  type CorbelPalette,
+  type CorbelTheme,
 } from '../../types/oms';
 import {
   FIRESTORE_COLLECTIONS,
@@ -78,7 +79,7 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
   seeding,
   firestoreConnected,
 }) => {
-  const isAdmin = role === 'admin';
+  const isAdmin = isSuperAdminRole(role);
   const [formState, setFormState] = useState<CompanySettings>(settings);
   const [savedNotice, setSavedNotice] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -226,7 +227,7 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
             </button>
           ) : (
             <span className="inline-flex items-center gap-1.5 text-xs font-semibold cb-faint">
-              <Lock className="h-3.5 w-3.5" /> Admin only
+              <Lock className="h-3.5 w-3.5" /> Super Admin only
             </span>
           )}
         </div>

@@ -1,36 +1,51 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
+import { doc, onSnapshot } from 'firebase/firestore';
 import { Loader2, Building2 } from 'lucide-react';
 import { MotionConfig } from 'motion/react';
-import type {
-  ActivityLog,
-  Announcement,
-  AppRole,
-  AttendanceRecord,
-  CompanySettings,
-  CorbelPalette,
-  CorbelTheme,
-  Employee,
-  LeaveRequest,
-  NavSection,
-  PayrollRecord,
-  ToastNotice,
-  UserAccount,
-  WorkingHoursLog,
+import {
+  isAdminRole,
+  isSuperAdminRole,
+  type ActivityLog,
+  type AdminRecord,
+  type AdminRole,
+  type AdminStatus,
+  type Announcement,
+  type AppRole,
+  type AttendanceRecord,
+  type CompanySettings,
+  type CorbelPalette,
+  type CorbelTheme,
+  type Employee,
+  type LeaveRequest,
+  type NavSection,
+  type PayrollRecord,
+  type SecuritySettings,
+  type ToastNotice,
+  type UserAccount,
+  type WorkingHoursLog,
 } from './types/oms';
 import {
+  BOOTSTRAPPED_ADMIN_EMAIL,
   auth,
+  db,
   parseFriendlyError,
+  provisionAdminAuthAccount,
   provisionEmployeeAuthAccount,
   testFirestoreConnection,
 } from './services/firebase';
 import {
   cancelLeaveRequestDoc,
+  createAdminRecord,
   createEmployeeRecord,
   createLeaveRequestDoc,
+  deleteAdminRecord,
   deleteAnnouncementDoc,
+  disableBootstrapEmailAuthorization,
   generateMonthlyPayrollBatch,
   initializeDemoDatasetInFirestore,
+  loadAdmins,
+  loadSecuritySettings,
   loadWorkspaceData,
   markEmployeesPresentBatch,
   resolveUserSession,
@@ -39,7 +54,9 @@ import {
   saveCompanySettingsDoc,
   saveWorkingHoursLog,
   syncEmployeeUidAcrossRecords,
+  syncOwnAdminMetadata,
   syncWorkingHoursFromAttendance,
+  updateAdminRecord,
   updateEmployeeRecord,
   updateOwnProfileFields,
   updatePayrollStatusDoc,
@@ -59,10 +76,12 @@ import { WorkingHoursModule } from './components/modules/WorkingHoursModule';
 import { PayrollModule } from './components/modules/PayrollModule';
 import { AnnouncementsModule } from './components/modules/AnnouncementsModule';
 import { ReportsModule } from './components/modules/ReportsModule';
+import { AdminManagementModule } from './components/modules/AdminManagementModule';
 import { ProfileModule } from './components/modules/ProfileModule';
 import { SettingsModule } from './components/modules/SettingsModule';
 
 const ADMIN_ONLY_SECTIONS: NavSection[] = ['employees', 'reports'];
+const SUPER_ADMIN_ONLY_SECTIONS: NavSection[] = ['admin-management'];
 
 export function App() {
   const [activeSection, setActiveSection] = useState<NavSection>('overview');
@@ -102,6 +121,11 @@ export function App() {
   const [announcements, setAnnouncements] = useState<Announcement[]>([]);
   const [activities, setActivities] = useState<ActivityLog[]>([]);
   const [companySettings, setCompanySettings] = useState<CompanySettings>(DEFAULT_COMPANY_SETTINGS);
+  const [admins, setAdmins] = useState<AdminRecord[]>([]);
+  const [securitySettings, setSecuritySettings] = useState<SecuritySettings>({
+    bootstrapEmailDisabled: false,
+    bootstrapEmail: BOOTSTRAPPED_ADMIN_EMAIL,
+  });
 
   const pushToast = useCallback((tone: ToastNotice['tone'], message: string) => {
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
@@ -139,6 +163,11 @@ export function App() {
         setPayrollRecords([]);
         setAnnouncements([]);
         setActivities([]);
+        setAdmins([]);
+        setSecuritySettings({
+          bootstrapEmailDisabled: false,
+          bootstrapEmail: BOOTSTRAPPED_ADMIN_EMAIL,
+        });
         setRole('employee');
         setActiveSection('overview');
         setAuthReady(true);
@@ -162,10 +191,21 @@ export function App() {
         setActivities(data.activities);
         setCompanySettings(data.settings);
 
+        if (isSuperAdminRole(session.role)) {
+          const [adminList, secSettings] = await Promise.all([
+            loadAdmins(),
+            loadSecuritySettings(),
+          ]);
+          setAdmins(adminList);
+          setSecuritySettings(secSettings);
+        } else {
+          setAdmins([]);
+        }
+
         const selectedPortal = sessionStorage.getItem('oms-selected-portal');
         if (selectedPortal) {
           sessionStorage.removeItem('oms-selected-portal');
-          if (selectedPortal === 'admin' && session.role !== 'admin') {
+          if (selectedPortal === 'admin' && !isAdminRole(session.role)) {
             pushToast('info', 'Signed in with Employee permissions based on your account role.');
           }
         }
@@ -180,6 +220,80 @@ export function App() {
     return () => unsubscribe();
   }, [pushToast]);
 
+  // Real-time session revocation watcher for active Admins / Super Admins.
+  // If another Super Admin deactivates, demotes, or removes this account while the tab is open,
+  // privileges and cached admin data are dropped immediately in the UI as well as in Firestore rules.
+  useEffect(() => {
+    if (!firebaseUser || !isAdminRole(role)) return;
+    const isBootstrapEmail =
+      firebaseUser.emailVerified &&
+      (firebaseUser.email ?? '').trim().toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase();
+
+    const adminRef = doc(db, 'admins', firebaseUser.uid);
+    const unsubscribe = onSnapshot(
+      adminRef,
+      (snap) => {
+        const dropToEmployee = () => {
+          setRole('employee');
+          setAdmins([]);
+          setEmployees([]);
+          setAttendance([]);
+          setLeaveRequests([]);
+          setWorkingHours([]);
+          setPayrollRecords([]);
+          setAnnouncements([]);
+          setActivities([]);
+          setActiveSection('overview');
+          loadWorkspaceData('employee', firebaseUser.uid)
+            .then((scoped) => {
+              setEmployees(scoped.employees);
+              setAttendance(scoped.attendance);
+              setLeaveRequests(scoped.leaveRequests);
+              setWorkingHours(scoped.workingHours);
+              setPayrollRecords(scoped.payrollRecords);
+              setAnnouncements(scoped.announcements);
+              setCompanySettings(scoped.settings);
+            })
+            .catch(() => {
+              // Keep state cleared if reload fails
+            });
+        };
+
+        if (!snap.exists()) {
+          if (isBootstrapEmail && !securitySettings.bootstrapEmailDisabled) return;
+          dropToEmployee();
+          pushToast('info', 'Your administrator access has been revoked. Switched to employee view.');
+          return;
+        }
+        const data = snap.data();
+        const status = data.status === 'Inactive' ? 'Inactive' : 'Active';
+        if (status === 'Inactive') {
+          if (isBootstrapEmail && !securitySettings.bootstrapEmailDisabled) return;
+          dropToEmployee();
+          pushToast('info', 'Your administrator account has been deactivated.');
+          return;
+        }
+        const liveRole: AppRole =
+          data.role === 'super_admin' || (isBootstrapEmail && !securitySettings.bootstrapEmailDisabled)
+            ? 'super_admin'
+            : 'admin';
+        if (liveRole !== role) {
+          setRole(liveRole);
+          if (liveRole !== 'super_admin') {
+            setAdmins([]);
+            setActiveSection((prev) => (SUPER_ADMIN_ONLY_SECTIONS.includes(prev) ? 'overview' : prev));
+            pushToast('info', 'Your role was updated to Admin.');
+          }
+        }
+      },
+      () => {
+        // Ignore transient snapshot errors; Firestore rules remain authoritative
+      }
+    );
+
+    return () => unsubscribe();
+  }, [firebaseUser, role, securitySettings.bootstrapEmailDisabled, pushToast]);
+
   const refreshWorkspace = useCallback(async () => {
     if (!firebaseUser) return;
     const data = await loadWorkspaceData(role, firebaseUser.uid);
@@ -191,6 +305,14 @@ export function App() {
     setAnnouncements(data.announcements);
     setActivities(data.activities);
     setCompanySettings(data.settings);
+    if (isSuperAdminRole(role)) {
+      const [adminList, secSettings] = await Promise.all([
+        loadAdmins(),
+        loadSecuritySettings(),
+      ]);
+      setAdmins(adminList);
+      setSecuritySettings(secSettings);
+    }
     if (currentEmployee) {
       const refreshedMe = data.employees.find((e) => e.employeeId === currentEmployee.employeeId);
       if (refreshedMe) setCurrentEmployee(refreshedMe);
@@ -200,7 +322,12 @@ export function App() {
   // Enforce route guard whenever section or role changes
   const handleSelectSection = useCallback(
     (section: NavSection) => {
-      if (role !== 'admin' && ADMIN_ONLY_SECTIONS.includes(section)) {
+      if (!isSuperAdminRole(role) && SUPER_ADMIN_ONLY_SECTIONS.includes(section)) {
+        pushToast('error', 'Restricted: Only authorized Super Admins can access Admin Management.');
+        setActiveSection('overview');
+        return;
+      }
+      if (!isAdminRole(role) && ADMIN_ONLY_SECTIONS.includes(section)) {
         pushToast('error', 'Restricted: Only authorized Admins can access this module.');
         setActiveSection('overview');
         return;
@@ -539,7 +666,7 @@ export function App() {
   };
 
   const handleInitializeDemoData = async () => {
-    if (!firebaseUser || role !== 'admin') return;
+    if (!firebaseUser || !isSuperAdminRole(role)) return;
     setSeeding(true);
     try {
       const result = await initializeDemoDatasetInFirestore(
@@ -557,6 +684,115 @@ export function App() {
       pushToast('error', parseFriendlyError(error));
     } finally {
       setSeeding(false);
+    }
+  };
+
+  // Admin Management Handlers (Super Admin only)
+  const handleAddAdmin = async (input: {
+    mode: 'provision' | 'link';
+    uid: string;
+    displayName: string;
+    email: string;
+    role: AdminRole;
+  }) => {
+    let targetUid = input.uid.trim();
+    let provisionedNewAuth = false;
+    try {
+      let resetEmailSent = false;
+
+      if (input.mode === 'provision') {
+        const prov = await provisionAdminAuthAccount(input.email);
+        if (!prov.uid) {
+          throw new Error(prov.error || 'Could not provision Firebase Authentication account.');
+        }
+        targetUid = prov.uid;
+        provisionedNewAuth = true;
+        resetEmailSent = prov.resetEmailSent;
+      }
+
+      await createAdminRecord(
+        {
+          uid: targetUid,
+          email: input.email,
+          displayName: input.displayName,
+          role: input.role,
+        },
+        actorUid,
+        actorName
+      );
+      await refreshWorkspace();
+      pushToast(
+        'success',
+        input.mode === 'provision' && resetEmailSent
+          ? `Added ${input.displayName} and sent password setup email to ${input.email}.`
+          : `Added ${input.displayName} as ${input.role === 'super_admin' ? 'Super Admin' : 'Admin'}.`
+      );
+    } catch (error) {
+      const baseMsg = parseFriendlyError(error);
+      const msg =
+        provisionedNewAuth && targetUid
+          ? `${baseMsg} (Auth account was already created with UID: ${targetUid}. Use "Link Existing Auth UID" to finish granting access.)`
+          : baseMsg;
+      pushToast('error', msg);
+      throw new Error(msg);
+    }
+  };
+
+  const handleUpdateAdmin = async (
+    target: AdminRecord,
+    updates: {
+      displayName?: string;
+      email?: string;
+      role?: AdminRole;
+      status?: AdminStatus;
+    }
+  ) => {
+    try {
+      await updateAdminRecord(target, updates, admins, actorUid, actorName);
+      await refreshWorkspace();
+      pushToast('success', `Updated administrator account for ${updates.displayName ?? target.displayName}.`);
+    } catch (error) {
+      const msg = parseFriendlyError(error);
+      pushToast('error', msg);
+      throw new Error(msg);
+    }
+  };
+
+  const handleRemoveAdmin = async (target: AdminRecord) => {
+    try {
+      await deleteAdminRecord(target, admins, actorUid, actorName);
+      await refreshWorkspace();
+      pushToast('info', `Removed admin privileges for ${target.displayName}.`);
+    } catch (error) {
+      const msg = parseFriendlyError(error);
+      pushToast('error', msg);
+      throw new Error(msg);
+    }
+  };
+
+  const handleDisableBootstrap = async () => {
+    try {
+      await disableBootstrapEmailAuthorization(admins, actorUid, actorName);
+      await refreshWorkspace();
+      pushToast('success', 'Switched to strict UID-based Super Admin authorization.');
+    } catch (error) {
+      const msg = parseFriendlyError(error);
+      pushToast('error', msg);
+      throw new Error(msg);
+    }
+  };
+
+  const handleSyncOwnAdminMetadata = async (email: string, displayName: string) => {
+    if (!firebaseUser) return;
+    try {
+      await syncOwnAdminMetadata(firebaseUser.uid, email, displayName);
+      setUserAccount((prev) => (prev ? { ...prev, email, displayName } : prev));
+      await refreshWorkspace();
+      pushToast('success', 'Account display metadata updated.');
+    } catch (error) {
+      const msg = parseFriendlyError(error);
+      pushToast('error', msg);
+      throw new Error(msg);
     }
   };
 
@@ -665,7 +901,7 @@ export function App() {
                   />
                 )}
 
-                {activeSection === 'employees' && role === 'admin' && (
+                {activeSection === 'employees' && isAdminRole(role) && (
                   <EmployeesModule
                     employees={employees}
                     attendance={attendance}
@@ -732,12 +968,28 @@ export function App() {
                   />
                 )}
 
-                {activeSection === 'reports' && role === 'admin' && (
+                {activeSection === 'reports' && isAdminRole(role) && (
                   <ReportsModule
                     employees={employees}
                     attendance={attendance}
                     leaveRequests={leaveRequests}
                     payrollRecords={payrollRecords}
+                  />
+                )}
+
+                {activeSection === 'admin-management' && isSuperAdminRole(role) && (
+                  <AdminManagementModule
+                    currentUid={actorUid}
+                    currentEmail={userAccount.email}
+                    currentDisplayName={actorName}
+                    admins={admins}
+                    securitySettings={securitySettings}
+                    activities={activities}
+                    onAddAdmin={handleAddAdmin}
+                    onUpdateAdmin={handleUpdateAdmin}
+                    onRemoveAdmin={handleRemoveAdmin}
+                    onDisableBootstrap={handleDisableBootstrap}
+                    onSyncOwnMetadata={handleSyncOwnAdminMetadata}
                   />
                 )}
 
@@ -747,6 +999,7 @@ export function App() {
                     userAccount={userAccount}
                     employee={currentEmployee}
                     onUpdateOwnPersonalInfo={handleUpdateOwnPersonalInfo}
+                    onSyncOwnMetadata={isAdminRole(role) ? handleSyncOwnAdminMetadata : undefined}
                   />
                 )}
 

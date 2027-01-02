@@ -1,7 +1,17 @@
 export type CorbelPalette = 'ocean' | 'pastel' | 'mono' | 'sage';
 export type CorbelTheme = 'light' | 'dark';
 
-export type AppRole = 'admin' | 'employee';
+export type AppRole = 'super_admin' | 'admin' | 'employee';
+export type AdminRole = 'super_admin' | 'admin';
+export type AdminStatus = 'Active' | 'Inactive';
+
+export function isAdminRole(role: AppRole): boolean {
+  return role === 'super_admin' || role === 'admin';
+}
+
+export function isSuperAdminRole(role: AppRole): boolean {
+  return role === 'super_admin';
+}
 
 export type NavSection =
   | 'overview'
@@ -12,6 +22,7 @@ export type NavSection =
   | 'payroll'
   | 'announcements'
   | 'reports'
+  | 'admin-management'
   | 'profile'
   | 'settings';
 
@@ -232,6 +243,27 @@ export interface ActivityLog {
   targetId: string;
   summary: string;
   createdAt?: string;
+}
+
+export interface AdminRecord {
+  uid: string;
+  email: string;
+  displayName: string;
+  role: AdminRole;
+  status: AdminStatus;
+  grantedBy: string;
+  lastLoginAt?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface SecuritySettings {
+  bootstrapEmailDisabled: boolean;
+  bootstrapEmail?: string;
+  migratedAt?: string;
+  migratedByUid?: string;
+  updatedBy?: string;
+  updatedAt?: string;
 }
 
 export interface ToastNotice {

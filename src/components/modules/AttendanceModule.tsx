@@ -1,11 +1,12 @@
 import React, { useMemo, useState } from 'react';
 import { Search, PencilLine, Calendar, Plus, Loader2, UserCheck } from 'lucide-react';
-import type {
-  AppRole,
-  AttendanceRecord,
-  AttendanceStatus,
-  CompanySettings,
-  Employee,
+import {
+  isAdminRole,
+  type AppRole,
+  type AttendanceRecord,
+  type AttendanceStatus,
+  type CompanySettings,
+  type Employee,
 } from '../../types/oms';
 import { Avatar } from '../common/Avatar';
 import { StatusText } from '../common/StatusText';
@@ -53,7 +54,7 @@ export const AttendanceModule: React.FC<AttendanceModuleProps> = ({
   onSaveAttendance,
   onMarkUnmarkedPresent,
 }) => {
-  const isAdmin = role === 'admin';
+  const isAdmin = isAdminRole(role);
   const today = getSriLankaToday();
 
   const [viewMode, setViewMode] = useState<'daily' | 'monthly'>('daily');

@@ -11,12 +11,13 @@ import {
   Loader2,
   Ban,
 } from 'lucide-react';
-import type {
-  AppRole,
-  Employee,
-  LeaveRequest,
-  LeaveStatus,
-  LeaveType,
+import {
+  isAdminRole,
+  type AppRole,
+  type Employee,
+  type LeaveRequest,
+  type LeaveStatus,
+  type LeaveType,
 } from '../../types/oms';
 import { StatCard } from '../common/StatCard';
 import { Avatar } from '../common/Avatar';
@@ -56,7 +57,7 @@ export const LeaveManagementModule: React.FC<LeaveManagementModuleProps> = ({
   onCancelLeave,
   onAddLeaveRequest,
 }) => {
-  const isAdmin = role === 'admin';
+  const isAdmin = isAdminRole(role);
   const today = getSriLankaToday();
 
   const [statusTab, setStatusTab] = useState<'All' | LeaveStatus>('All');

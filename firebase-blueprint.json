@@ -1,8 +1,8 @@
 {
   "entities": {
     "AdminMarker": {
-      "title": "Admin Marker",
-      "description": "Trusted marker document granting Admin RBAC privileges to a Firebase Auth UID.",
+      "title": "Admin Account Record",
+      "description": "Trusted document granting Super Admin or Admin RBAC privileges to a Firebase Auth UID.",
       "type": "object",
       "properties": {
         "uid": {
@@ -15,16 +15,37 @@
           "format": "email",
           "maxLength": 160
         },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "role": {
+          "type": "string",
+          "enum": ["super_admin", "admin"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Active", "Inactive"]
+        },
         "grantedBy": {
           "type": "string",
           "maxLength": 160
         },
+        "lastLoginAt": {
+          "type": "string",
+          "format": "date-time"
+        },
         "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
           "type": "string",
           "format": "date-time"
         }
       },
-      "required": ["uid", "email", "grantedBy", "createdAt"]
+      "required": ["uid", "email", "displayName", "role", "status", "grantedBy", "createdAt", "updatedAt"]
     },
     "UserAccount": {
       "title": "User Account",
@@ -48,7 +69,7 @@
         },
         "role": {
           "type": "string",
-          "enum": ["admin", "employee"]
+          "enum": ["super_admin", "admin", "employee"]
         },
         "employeeId": {
           "type": "string",
@@ -173,7 +194,7 @@
         },
         "role": {
           "type": "string",
-          "enum": ["admin", "employee"]
+          "enum": ["super_admin", "admin", "employee"]
         },
         "isDemo": {
           "type": "boolean"
@@ -786,6 +807,37 @@
         "updatedAt"
       ]
     },
+    "SecuritySettings": {
+      "title": "Security Settings",
+      "description": "Tracks bootstrap email migration state for UID-based Super Admin authorization.",
+      "type": "object",
+      "properties": {
+        "bootstrapEmailDisabled": {
+          "type": "boolean"
+        },
+        "bootstrapEmail": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "migratedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "migratedByUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["bootstrapEmailDisabled", "updatedAt"]
+    },
     "ActivityLog": {
       "title": "Activity Log",
       "description": "Immutable audit record of key workspace actions.",
@@ -865,9 +917,13 @@
       "schema": { "$ref": "#/entities/Announcement" },
       "description": "Internal company announcements and policy bulletins."
     },
-    "/settings/{settingId}": {
+    "/settings/company": {
       "schema": { "$ref": "#/entities/CompanySettings" },
-      "description": "Organization configuration document (settings/company)."
+      "description": "Organization configuration document managed by Super Admin."
+    },
+    "/settings/security": {
+      "schema": { "$ref": "#/entities/SecuritySettings" },
+      "description": "Bootstrap admin migration status controlled by Super Admin."
     },
     "/activities/{activityId}": {
       "schema": { "$ref": "#/entities/ActivityLog" },

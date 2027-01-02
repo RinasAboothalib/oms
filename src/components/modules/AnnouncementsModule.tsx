@@ -9,11 +9,12 @@ import {
   EyeOff,
   Loader2,
 } from 'lucide-react';
-import type {
-  Announcement,
-  AnnouncementCategory,
-  AnnouncementPriority,
-  AppRole,
+import {
+  isAdminRole,
+  type Announcement,
+  type AnnouncementCategory,
+  type AnnouncementPriority,
+  type AppRole,
 } from '../../types/oms';
 import { StatusText } from '../common/StatusText';
 import { Modal } from '../common/Modal';
@@ -41,7 +42,7 @@ export const AnnouncementsModule: React.FC<AnnouncementsModuleProps> = ({
   onSaveAnnouncement,
   onDeleteAnnouncement,
 }) => {
-  const isAdmin = role === 'admin';
+  const isAdmin = isAdminRole(role);
   const today = getSriLankaToday();
 
   const [categoryFilter, setCategoryFilter] = useState<'All' | AnnouncementCategory>('All');
