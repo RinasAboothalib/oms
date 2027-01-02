@@ -12,6 +12,7 @@ import {
 import type { Department, WorkingHoursLog } from '../../types/oms';
 import { DEPARTMENT_HOURS_SERIES } from '../../data/demoData';
 import { StatCard } from '../common/StatCard';
+import { Select } from '../common/Select';
 
 interface WorkingHoursModuleProps {
   workingHours: WorkingHoursLog[];
@@ -176,19 +177,16 @@ export const WorkingHoursModule: React.FC<WorkingHoursModuleProps> = ({
               className="cb-input rounded-full pl-9"
             />
           </div>
-          <select
+          <Select
             value={departmentFilter}
-            onChange={(e) => setDepartmentFilter(e.target.value as 'All' | Department)}
-            aria-label="Filter working hours by department"
-            className="cb-input sm:w-auto rounded-full px-4"
-          >
-            <option value="All">All Departments</option>
-            {DEPARTMENTS.map((dept) => (
-              <option key={dept} value={dept}>
-                {dept}
-              </option>
-            ))}
-          </select>
+            onChange={(val) => setDepartmentFilter(val)}
+            ariaLabel="Filter working hours by department"
+            menuMinWidth={210}
+            options={[
+              { value: 'All', label: 'All Departments' },
+              ...DEPARTMENTS.map((dept) => ({ value: dept, label: dept })),
+            ]}
+          />
         </div>
 
         <div className="overflow-x-auto">

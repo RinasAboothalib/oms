@@ -5,6 +5,7 @@ import { DEMO_TODAY_DATE } from '../../data/demoData';
 import { Avatar } from '../common/Avatar';
 import { StatusText } from '../common/StatusText';
 import { Modal } from '../common/Modal';
+import { Select } from '../common/Select';
 
 interface AttendanceModuleProps {
   attendance: AttendanceRecord[];
@@ -186,50 +187,42 @@ export const AttendanceModule: React.FC<AttendanceModuleProps> = ({
             />
           </div>
 
-          <div className="inline-flex items-center gap-2 cb-input w-auto rounded-full px-3.5">
-            <Calendar className="h-4 w-4 cb-faint shrink-0" aria-hidden="true" />
-            <select
-              value={selectedDate}
-              onChange={(e) => setSelectedDate(e.target.value)}
-              aria-label="Filter by date"
-              className="text-sm bg-transparent text-[var(--cb-text)] font-mono focus:outline-none"
-            >
-              {availableDates.map((d) => (
-                <option key={d} value={d}>
-                  {d === DEMO_TODAY_DATE ? `${d} (Today)` : d}
-                </option>
-              ))}
-              <option value="All">All Dates</option>
-            </select>
-          </div>
+          <Select
+            value={selectedDate}
+            onChange={(val) => setSelectedDate(val)}
+            ariaLabel="Filter by date"
+            icon={<Calendar className="h-4 w-4" aria-hidden="true" />}
+            menuMinWidth={200}
+            options={[
+              ...availableDates.map((d) => ({
+                value: d,
+                label: d === DEMO_TODAY_DATE ? `${d} (Today)` : d,
+              })),
+              { value: 'All', label: 'All Dates' },
+            ]}
+          />
 
-          <select
+          <Select
             value={departmentFilter}
-            onChange={(e) => setDepartmentFilter(e.target.value as 'All' | Department)}
-            aria-label="Filter by department"
-            className="cb-input w-auto rounded-full px-4"
-          >
-            <option value="All">All Departments</option>
-            {DEPARTMENTS.map((dept) => (
-              <option key={dept} value={dept}>
-                {dept}
-              </option>
-            ))}
-          </select>
+            onChange={(val) => setDepartmentFilter(val)}
+            ariaLabel="Filter by department"
+            menuMinWidth={210}
+            options={[
+              { value: 'All', label: 'All Departments' },
+              ...DEPARTMENTS.map((dept) => ({ value: dept, label: dept })),
+            ]}
+          />
 
-          <select
+          <Select
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value as 'All' | AttendanceStatus)}
-            aria-label="Filter by attendance status"
-            className="cb-input w-auto rounded-full px-4"
-          >
-            <option value="All">All Statuses</option>
-            {ATTENDANCE_STATUSES.map((status) => (
-              <option key={status} value={status}>
-                {status}
-              </option>
-            ))}
-          </select>
+            onChange={(val) => setStatusFilter(val)}
+            ariaLabel="Filter by attendance status"
+            menuMinWidth={170}
+            options={[
+              { value: 'All', label: 'All Statuses' },
+              ...ATTENDANCE_STATUSES.map((status) => ({ value: status, label: status })),
+            ]}
+          />
         </div>
       </div>
 
@@ -330,17 +323,13 @@ export const AttendanceModule: React.FC<AttendanceModuleProps> = ({
               <label className="block text-xs font-semibold cb-muted mb-1">
                 Attendance Status
               </label>
-              <select
+              <Select
                 value={editStatus}
-                onChange={(e) => setEditStatus(e.target.value as AttendanceStatus)}
-                className="cb-input"
-              >
-                {ATTENDANCE_STATUSES.map((st) => (
-                  <option key={st} value={st}>
-                    {st}
-                  </option>
-                ))}
-              </select>
+                onChange={(val) => setEditStatus(val)}
+                ariaLabel="Attendance status"
+                variant="field"
+                options={ATTENDANCE_STATUSES.map((st) => ({ value: st, label: st }))}
+              />
             </div>
 
             {!['Absent', 'On Leave', 'Holiday', 'Weekly Off'].includes(editStatus) && (

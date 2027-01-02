@@ -9,6 +9,7 @@ import type {
 import { Avatar } from '../common/Avatar';
 import { StatusText } from '../common/StatusText';
 import { Modal } from '../common/Modal';
+import { Select } from '../common/Select';
 
 interface EmployeesModuleProps {
   employees: Employee[];
@@ -139,19 +140,16 @@ export const EmployeesModule: React.FC<EmployeesModuleProps> = ({
             />
           </div>
 
-          <select
+          <Select
             value={departmentFilter}
-            onChange={(e) => setDepartmentFilter(e.target.value as 'All' | Department)}
-            aria-label="Filter by department"
-            className="cb-input sm:w-auto rounded-full px-4"
-          >
-            <option value="All">All Departments</option>
-            {DEPARTMENTS.map((dept) => (
-              <option key={dept} value={dept}>
-                {dept}
-              </option>
-            ))}
-          </select>
+            onChange={(val) => setDepartmentFilter(val)}
+            ariaLabel="Filter by department"
+            menuMinWidth={210}
+            options={[
+              { value: 'All', label: 'All Departments' },
+              ...DEPARTMENTS.map((dept) => ({ value: dept, label: dept })),
+            ]}
+          />
         </div>
 
         <div className="flex flex-wrap items-center justify-between sm:justify-end gap-3">
@@ -419,17 +417,13 @@ export const EmployeesModule: React.FC<EmployeesModuleProps> = ({
               <label className="block text-xs font-semibold cb-muted mb-1">
                 Department *
               </label>
-              <select
+              <Select
                 value={department}
-                onChange={(e) => setDepartment(e.target.value as Department)}
-                className="cb-input"
-              >
-                {DEPARTMENTS.map((dept) => (
-                  <option key={dept} value={dept}>
-                    {dept}
-                  </option>
-                ))}
-              </select>
+                onChange={(val) => setDepartment(val)}
+                ariaLabel="Department"
+                variant="field"
+                options={DEPARTMENTS.map((dept) => ({ value: dept, label: dept }))}
+              />
             </div>
 
             <div>
@@ -462,16 +456,18 @@ export const EmployeesModule: React.FC<EmployeesModuleProps> = ({
               <label className="block text-xs font-semibold cb-muted mb-1">
                 Employment Status
               </label>
-              <select
+              <Select
                 value={employmentStatus}
-                onChange={(e) => setEmploymentStatus(e.target.value as EmploymentStatus)}
-                className="cb-input"
-              >
-                <option value="Active">Active</option>
-                <option value="Probation">Probation</option>
-                <option value="On Leave">On Leave</option>
-                <option value="Inactive">Inactive</option>
-              </select>
+                onChange={(val) => setEmploymentStatus(val)}
+                ariaLabel="Employment status"
+                variant="field"
+                options={[
+                  { value: 'Active', label: 'Active' },
+                  { value: 'Probation', label: 'Probation' },
+                  { value: 'On Leave', label: 'On Leave' },
+                  { value: 'Inactive', label: 'Inactive' },
+                ]}
+              />
             </div>
 
             <div>

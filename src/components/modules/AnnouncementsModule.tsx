@@ -7,6 +7,7 @@ import type {
 } from '../../types/oms';
 import { StatusText } from '../common/StatusText';
 import { Modal } from '../common/Modal';
+import { Select } from '../common/Select';
 
 interface AnnouncementsModuleProps {
   announcements: Announcement[];
@@ -217,30 +218,34 @@ export const AnnouncementsModule: React.FC<AnnouncementsModuleProps> = ({
               <label className="block text-xs font-semibold cb-muted mb-1">
                 Category
               </label>
-              <select
+              <Select
                 value={category}
-                onChange={(e) => setCategory(e.target.value as AnnouncementCategory)}
-                className="cb-input"
-              >
-                <option value="Executive">Executive</option>
-                <option value="HR & Benefits">HR & Benefits</option>
-                <option value="Operations">Operations</option>
-                <option value="Policy">Policy</option>
-              </select>
+                onChange={(val) => setCategory(val)}
+                ariaLabel="Category"
+                variant="field"
+                options={[
+                  { value: 'Executive', label: 'Executive' },
+                  { value: 'HR & Benefits', label: 'HR & Benefits' },
+                  { value: 'Operations', label: 'Operations' },
+                  { value: 'Policy', label: 'Policy' },
+                ]}
+              />
             </div>
             <div>
               <label className="block text-xs font-semibold cb-muted mb-1">
                 Priority
               </label>
-              <select
+              <Select
                 value={priority}
-                onChange={(e) => setPriority(e.target.value as AnnouncementPriority)}
-                className="cb-input"
-              >
-                <option value="General">General</option>
-                <option value="Important">Important</option>
-                <option value="Urgent">Urgent</option>
-              </select>
+                onChange={(val) => setPriority(val)}
+                ariaLabel="Priority"
+                variant="field"
+                options={[
+                  { value: 'General', label: 'General' },
+                  { value: 'Important', label: 'Important' },
+                  { value: 'Urgent', label: 'Urgent' },
+                ]}
+              />
             </div>
             <div>
               <label className="block text-xs font-semibold cb-muted mb-1">

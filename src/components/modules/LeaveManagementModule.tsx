@@ -14,6 +14,7 @@ import { StatCard } from '../common/StatCard';
 import { Avatar } from '../common/Avatar';
 import { StatusText } from '../common/StatusText';
 import { Modal } from '../common/Modal';
+import { Select } from '../common/Select';
 
 interface LeaveManagementModuleProps {
   leaveRequests: LeaveRequest[];
@@ -166,19 +167,16 @@ export const LeaveManagementModule: React.FC<LeaveManagementModuleProps> = ({
             />
           </div>
 
-          <select
+          <Select
             value={typeFilter}
-            onChange={(e) => setTypeFilter(e.target.value as 'All' | LeaveType)}
-            aria-label="Filter by leave type"
-            className="cb-input w-auto rounded-full px-4"
-          >
-            <option value="All">All Leave Types</option>
-            {LEAVE_TYPES.map((lt) => (
-              <option key={lt} value={lt}>
-                {lt}
-              </option>
-            ))}
-          </select>
+            onChange={(val) => setTypeFilter(val)}
+            ariaLabel="Filter by leave type"
+            menuMinWidth={190}
+            options={[
+              { value: 'All', label: 'All Leave Types' },
+              ...LEAVE_TYPES.map((lt) => ({ value: lt, label: lt })),
+            ]}
+          />
         </div>
 
         <div className="flex flex-wrap items-center justify-between sm:justify-end gap-3">
@@ -322,34 +320,29 @@ export const LeaveManagementModule: React.FC<LeaveManagementModuleProps> = ({
             <label className="block text-xs font-semibold cb-muted mb-1">
               Employee
             </label>
-            <select
+            <Select
               value={employeeId}
-              onChange={(e) => setEmployeeId(e.target.value)}
-              className="cb-input"
-            >
-              {employees.map((emp) => (
-                <option key={emp.id} value={emp.id}>
-                  {emp.id} — {emp.fullName} ({emp.department})
-                </option>
-              ))}
-            </select>
+              onChange={(val) => setEmployeeId(val)}
+              ariaLabel="Employee"
+              variant="field"
+              options={employees.map((emp) => ({
+                value: emp.id,
+                label: `${emp.id} — ${emp.fullName} (${emp.department})`,
+              }))}
+            />
           </div>
 
           <div>
             <label className="block text-xs font-semibold cb-muted mb-1">
               Leave Type
             </label>
-            <select
+            <Select
               value={leaveType}
-              onChange={(e) => setLeaveType(e.target.value as LeaveType)}
-              className="cb-input"
-            >
-              {LEAVE_TYPES.map((lt) => (
-                <option key={lt} value={lt}>
-                  {lt}
-                </option>
-              ))}
-            </select>
+              onChange={(val) => setLeaveType(val)}
+              ariaLabel="Leave type"
+              variant="field"
+              options={LEAVE_TYPES.map((lt) => ({ value: lt, label: lt }))}
+            />
           </div>
 
           <div className="grid grid-cols-2 gap-4">
