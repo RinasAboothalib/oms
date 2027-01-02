@@ -1,6 +1,8 @@
 export type CorbelPalette = 'ocean' | 'pastel' | 'mono' | 'sage';
 export type CorbelTheme = 'light' | 'dark';
 
+export type AppRole = 'admin' | 'employee';
+
 export type NavSection =
   | 'overview'
   | 'employees'
@@ -10,6 +12,7 @@ export type NavSection =
   | 'payroll'
   | 'announcements'
   | 'reports'
+  | 'profile'
   | 'settings';
 
 export type Department =
@@ -22,6 +25,8 @@ export type Department =
 
 export type EmploymentStatus = 'Active' | 'On Leave' | 'Probation' | 'Inactive';
 
+export type EmploymentType = 'Full-Time' | 'Contract' | 'Part-Time';
+
 export type AttendanceStatus =
   | 'Present'
   | 'Absent'
@@ -33,31 +38,47 @@ export type AttendanceStatus =
 
 export type LeaveType =
   | 'Annual Leave'
-  | 'Sick Leave'
-  | 'Personal Leave'
-  | 'Parental Leave'
-  | 'Bereavement';
+  | 'Casual Leave'
+  | 'Medical Leave'
+  | 'Unpaid Leave'
+  | 'Other';
 
-export type LeaveStatus = 'Pending' | 'Approved' | 'Declined';
+export type LeaveStatus = 'Pending' | 'Approved' | 'Rejected' | 'Cancelled';
 
 export type PayrollStatus = 'Processed' | 'Pending Review' | 'Draft';
 
-export type AnnouncementPriority = 'Urgent' | 'Important' | 'General';
+export type AnnouncementPriority = 'Normal' | 'Important' | 'Urgent';
 
 export type AnnouncementCategory = 'Executive' | 'HR & Benefits' | 'Operations' | 'Policy';
 
 export type UserRole = 'managing_director' | 'hr_admin' | 'department_lead' | 'employee';
 
+export interface UserAccount {
+  uid: string;
+  email: string;
+  displayName: string;
+  role: AppRole;
+  employeeId: string;
+  department?: string;
+  status: 'Active' | 'Inactive';
+  photoUrl?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
 export interface Employee {
   id: string; // e.g., EMP-1001
+  employeeId: string;
+  uid: string; // Firebase Auth UID ('' until linked)
   fullName: string;
   department: Department;
   designation: string;
   email: string;
   phone: string;
+  address: string;
   location: string;
   employmentStatus: EmploymentStatus;
-  employmentType: 'Full-Time' | 'Contract';
+  employmentType: EmploymentType;
   joinDate: string; // YYYY-MM-DD
   managerName: string;
   avatarUrl?: string;
@@ -66,14 +87,28 @@ export interface Employee {
   annualLeaveBalance: number;
   sickLeaveBalance: number;
   workSchedule: string;
-  isDemoRecord: true;
+  role: AppRole;
+  isDemo?: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface DepartmentRecord {
+  id: string;
+  name: Department;
+  code: string;
+  leadName: string;
+  description?: string;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface AttendanceRecord {
-  id: string;
+  id: string; // `${employeeId}_${date}`
   employeeId: string;
+  employeeUid: string;
   employeeName: string;
-  department: Department;
+  department: string;
   avatarUrl?: string;
   initials: string;
   date: string; // YYYY-MM-DD
@@ -84,14 +119,17 @@ export interface AttendanceRecord {
   overtimeHours: number;
   remarks: string;
   lastModifiedBy?: string;
-  isDemoRecord: true;
+  timezone: string;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface LeaveRequest {
   id: string;
   employeeId: string;
+  employeeUid: string;
   employeeName: string;
-  department: Department;
+  department: string;
   avatarUrl?: string;
   initials: string;
   leaveType: LeaveType;
@@ -100,31 +138,39 @@ export interface LeaveRequest {
   days: number;
   reason: string;
   status: LeaveStatus;
+  adminRemarks?: string;
   submittedAt: string;
   reviewedBy?: string;
-  isDemoRecord: true;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface WorkingHoursLog {
   id: string;
   employeeId: string;
+  employeeUid: string;
   employeeName: string;
-  department: Department;
+  department: string;
   weekLabel: string;
+  periodStart?: string;
+  periodEnd?: string;
   scheduledHours: number;
   regularHours: number;
   overtimeHours: number;
   breakMinutesAvg: number;
   overtimeApproved: boolean;
+  approvedBy?: string;
   notes: string;
-  isDemoRecord: true;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface PayrollRecord {
   id: string;
   employeeId: string;
+  employeeUid: string;
   employeeName: string;
-  department: Department;
+  department: string;
   designation: string;
   payPeriod: string;
   baseSalary: number;
@@ -134,7 +180,8 @@ export interface PayrollRecord {
   netPay: number;
   status: PayrollStatus;
   paymentMethod: string;
-  isDemoRecord: true;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface Announcement {
@@ -142,14 +189,18 @@ export interface Announcement {
   title: string;
   category: AnnouncementCategory;
   priority: AnnouncementPriority;
+  authorUid: string;
   authorName: string;
   authorRole: string;
   publishedDate: string;
+  expiryDate?: string;
   audience: string;
   summary: string;
   body: string;
   pinned: boolean;
-  isDemoRecord: true;
+  published: boolean;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface CompanySettings {
@@ -161,17 +212,30 @@ export interface CompanySettings {
   workweekDays: string;
   standardStartTime: string;
   standardEndTime: string;
+  standardDailyHours: number;
   lateGraceMinutes: number;
   overtimeMultiplier: number;
   annualLeaveAllowanceDays: number;
   sickLeaveAllowanceDays: number;
   payrollCycleDay: number;
+  demoSeeded?: boolean;
+  updatedAt?: string;
+  updatedBy?: string;
 }
 
-export interface DataModeStatus {
-  mode: 'demo';
-  authConnected: false;
-  firestoreConnected: false;
-  label: string;
-  description: string;
+export interface ActivityLog {
+  id: string;
+  actorUid: string;
+  actorName: string;
+  action: string;
+  module: string;
+  targetId: string;
+  summary: string;
+  createdAt?: string;
+}
+
+export interface ToastNotice {
+  id: string;
+  tone: 'success' | 'error' | 'info';
+  message: string;
 }

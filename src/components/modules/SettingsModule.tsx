@@ -1,19 +1,37 @@
-import React, { useState } from 'react';
-import { ShieldCheck, Database, Building2, Check, Palette, Sun, Moon } from 'lucide-react';
-import type { CompanySettings, CorbelPalette, CorbelTheme } from '../../types/oms';
+import React, { useEffect, useState } from 'react';
 import {
-  CURRENT_DATA_MODE,
+  ShieldCheck,
+  Database,
+  Building2,
+  Check,
+  Palette,
+  Sun,
+  Moon,
+  Loader2,
+  Lock,
+} from 'lucide-react';
+import type {
+  AppRole,
+  CompanySettings,
+  CorbelPalette,
+  CorbelTheme,
+} from '../../types/oms';
+import {
   FIRESTORE_COLLECTIONS,
   ROLE_PERMISSION_MATRIX,
 } from '../../services/firebaseArchitecture';
 
 interface SettingsModuleProps {
+  role: AppRole;
   settings: CompanySettings;
-  onUpdateSettings: (updated: CompanySettings) => void;
+  onUpdateSettings: (updated: CompanySettings) => Promise<void>;
   theme: CorbelTheme;
   palette: CorbelPalette;
   onChangeTheme: (theme: CorbelTheme) => void;
   onChangePalette: (palette: CorbelPalette) => void;
+  onInitializeDemoData: () => Promise<void>;
+  seeding: boolean;
+  firestoreConnected: boolean;
 }
 
 const PALETTE_OPTIONS: Array<{
@@ -49,26 +67,53 @@ const PALETTE_OPTIONS: Array<{
 ];
 
 export const SettingsModule: React.FC<SettingsModuleProps> = ({
+  role,
   settings,
   onUpdateSettings,
   theme,
   palette,
   onChangeTheme,
   onChangePalette,
+  onInitializeDemoData,
+  seeding,
+  firestoreConnected,
 }) => {
+  const isAdmin = role === 'admin';
   const [formState, setFormState] = useState<CompanySettings>(settings);
   const [savedNotice, setSavedNotice] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState('');
 
-  const handleSave = (e: React.FormEvent) => {
+  useEffect(() => {
+    setFormState(settings);
+    setFormError('');
+  }, [settings]);
+
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    onUpdateSettings(formState);
-    setSavedNotice(true);
-    window.setTimeout(() => setSavedNotice(false), 2500);
+    if (!isAdmin) return;
+    setFormError('');
+    if (!formState.companyName.trim()) {
+      setFormError('Company Display Name is required.');
+      return;
+    }
+    if (!formState.standardStartTime || !formState.standardEndTime) {
+      setFormError('Standard start and end times are required.');
+      return;
+    }
+    setSaving(true);
+    try {
+      await onUpdateSettings(formState);
+      setSavedNotice(true);
+      window.setTimeout(() => setSavedNotice(false), 2500);
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
     <div className="space-y-5">
-      {/* Corbel Appearance & Palette Controls */}
+      {/* Appearance & Palette Controls (available to all users) */}
       <section className="cb-pane overflow-hidden">
         <div className="px-6 py-4 border-b border-[var(--cb-line)] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-center gap-3">
@@ -80,7 +125,7 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
                 Workspace Theme & Palette
               </h2>
               <p className="text-xs cb-faint">
-                Switch between light or dark surface contrast and four executive color palettes
+                Switch between light or dark surface contrast and four executive palettes
               </p>
             </div>
           </div>
@@ -89,7 +134,7 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
             <button
               type="button"
               onClick={() => onChangeTheme('light')}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors ${
+              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
                 theme === 'light'
                   ? 'bg-[var(--cb-pill)] text-[var(--cb-on-pill)]'
                   : 'cb-muted hover:text-[var(--cb-text)]'
@@ -101,7 +146,7 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
             <button
               type="button"
               onClick={() => onChangeTheme('dark')}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors ${
+              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
                 theme === 'dark'
                   ? 'bg-[var(--cb-pill)] text-[var(--cb-on-pill)]'
                   : 'cb-muted hover:text-[var(--cb-text)]'
@@ -121,7 +166,7 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
                 key={option.id}
                 type="button"
                 onClick={() => onChangePalette(option.id)}
-                className={`text-left p-4 rounded-[18px] transition-all border ${
+                className={`text-left p-4 rounded-[18px] transition-all border cursor-pointer ${
                   active
                     ? 'bg-[var(--cb-glass-3)] border-[var(--cb-text)] shadow-xs'
                     : 'bg-[var(--cb-glass-2)] border-[var(--cb-line)] hover:border-[var(--cb-line-2)]'
@@ -143,9 +188,7 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
                     </span>
                   )}
                 </div>
-                <div className="text-sm font-display font-bold text-[var(--cb-text)]">
-                  {option.label}
-                </div>
+                <div className="text-sm font-display font-bold text-[var(--cb-text)]">{option.label}</div>
                 <p className="text-xs cb-faint mt-0.5 leading-snug">{option.description}</p>
               </button>
             );
@@ -153,7 +196,7 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
         </div>
       </section>
 
-      {/* Corporate Policy Configuration */}
+      {/* Organization & Workweek Policies */}
       <form onSubmit={handleSave} className="cb-pane overflow-hidden">
         <div className="px-6 py-4 border-b border-[var(--cb-line)] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-center gap-3">
@@ -165,168 +208,197 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
                 Organization & Workweek Policies
               </h2>
               <p className="text-xs cb-faint">
-                Configuration for corporate attendance and payroll rules
+                {isAdmin
+                  ? 'Stored in Cloud Firestore and applied to working hours & late arrival calculations'
+                  : 'Read-only policy settings managed by Admin'}
               </p>
             </div>
           </div>
 
-          <button type="submit" className="cb-btn cb-btn-ink self-start sm:self-auto">
-            {savedNotice ? (
-              <>
-                <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Changes Saved</span>
-              </>
-            ) : (
-              <span>Save Policy Changes</span>
-            )}
-          </button>
+          {isAdmin ? (
+            <button type="submit" disabled={saving} className="cb-btn cb-btn-ink self-start sm:self-auto cursor-pointer disabled:opacity-60">
+              {saving ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : savedNotice ? (
+                <Check className="h-3.5 w-3.5" />
+              ) : null}
+              <span>{savedNotice ? 'Saved' : 'Save Policy Changes'}</span>
+            </button>
+          ) : (
+            <span className="inline-flex items-center gap-1.5 text-xs font-semibold cb-faint">
+              <Lock className="h-3.5 w-3.5" /> Admin only
+            </span>
+          )}
         </div>
 
         <div className="p-6 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+          {formError && (
+            <div
+              role="alert"
+              className="md:col-span-2 lg:col-span-3 p-3 rounded-[14px] text-xs font-semibold"
+              style={{ backgroundColor: 'var(--cb-down-soft)', color: 'var(--cb-down)' }}
+            >
+              {formError}
+            </div>
+          )}
           <div>
-            <label className="block text-xs font-semibold cb-muted mb-1">
-              Company Display Name
-            </label>
+            <label className="block text-xs font-semibold cb-muted mb-1">Company Display Name *</label>
             <input
               type="text"
+              disabled={!isAdmin}
               value={formState.companyName}
               onChange={(e) => setFormState({ ...formState, companyName: e.target.value })}
-              className="cb-input"
+              className="cb-input disabled:opacity-70"
             />
           </div>
-
           <div>
-            <label className="block text-xs font-semibold cb-muted mb-1">
-              Timezone
-            </label>
+            <label className="block text-xs font-semibold cb-muted mb-1">Legal Entity</label>
             <input
               type="text"
+              disabled={!isAdmin}
+              value={formState.legalEntity}
+              onChange={(e) => setFormState({ ...formState, legalEntity: e.target.value })}
+              className="cb-input disabled:opacity-70"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold cb-muted mb-1">Headquarters</label>
+            <input
+              type="text"
+              disabled={!isAdmin}
+              value={formState.headquarters}
+              onChange={(e) => setFormState({ ...formState, headquarters: e.target.value })}
+              className="cb-input disabled:opacity-70"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold cb-muted mb-1">Timezone</label>
+            <input
+              type="text"
+              disabled={!isAdmin}
               value={formState.timezone}
               onChange={(e) => setFormState({ ...formState, timezone: e.target.value })}
-              className="cb-input"
+              className="cb-input disabled:opacity-70"
             />
           </div>
-
           <div>
-            <label className="block text-xs font-semibold cb-muted mb-1">
-              Workweek Schedule
-            </label>
+            <label className="block text-xs font-semibold cb-muted mb-1">Currency</label>
             <input
               type="text"
-              value={formState.workweekDays}
-              onChange={(e) => setFormState({ ...formState, workweekDays: e.target.value })}
-              className="cb-input"
+              disabled={!isAdmin}
+              value={formState.currency}
+              onChange={(e) => setFormState({ ...formState, currency: e.target.value })}
+              className="cb-input disabled:opacity-70"
             />
           </div>
-
           <div>
-            <label className="block text-xs font-semibold cb-muted mb-1">
-              Standard Start Time
-            </label>
+            <label className="block text-xs font-semibold cb-muted mb-1">Standard Start Time</label>
             <input
               type="time"
+              disabled={!isAdmin}
               value={formState.standardStartTime}
-              onChange={(e) =>
-                setFormState({ ...formState, standardStartTime: e.target.value })
-              }
-              className="cb-input font-mono"
+              onChange={(e) => setFormState({ ...formState, standardStartTime: e.target.value })}
+              className="cb-input tabular-nums disabled:opacity-70"
             />
           </div>
-
           <div>
-            <label className="block text-xs font-semibold cb-muted mb-1">
-              Standard End Time
-            </label>
+            <label className="block text-xs font-semibold cb-muted mb-1">Standard End Time</label>
             <input
               type="time"
+              disabled={!isAdmin}
               value={formState.standardEndTime}
-              onChange={(e) =>
-                setFormState({ ...formState, standardEndTime: e.target.value })
-              }
-              className="cb-input font-mono"
+              onChange={(e) => setFormState({ ...formState, standardEndTime: e.target.value })}
+              className="cb-input tabular-nums disabled:opacity-70"
             />
           </div>
-
           <div>
-            <label className="block text-xs font-semibold cb-muted mb-1">
-              Late Grace Period (Minutes)
-            </label>
+            <label className="block text-xs font-semibold cb-muted mb-1">Standard Daily Hours</label>
+            <input
+              type="number"
+              min={1}
+              max={16}
+              step={0.5}
+              disabled={!isAdmin}
+              value={formState.standardDailyHours}
+              onChange={(e) => setFormState({ ...formState, standardDailyHours: Number(e.target.value) || 8 })}
+              className="cb-input tabular-nums disabled:opacity-70"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold cb-muted mb-1">Late Grace Period (Minutes)</label>
             <input
               type="number"
               min={0}
-              max={60}
+              max={120}
+              disabled={!isAdmin}
               value={formState.lateGraceMinutes}
-              onChange={(e) =>
-                setFormState({
-                  ...formState,
-                  lateGraceMinutes: Number(e.target.value) || 0,
-                })
-              }
-              className="cb-input font-mono tabular-nums"
+              onChange={(e) => setFormState({ ...formState, lateGraceMinutes: Number(e.target.value) || 0 })}
+              className="cb-input tabular-nums disabled:opacity-70"
             />
           </div>
-
           <div>
-            <label className="block text-xs font-semibold cb-muted mb-1">
-              Overtime Rate Multiplier
-            </label>
+            <label className="block text-xs font-semibold cb-muted mb-1">Overtime Rate Multiplier</label>
             <input
               type="number"
               step={0.1}
               min={1}
-              max={3}
+              max={4}
+              disabled={!isAdmin}
               value={formState.overtimeMultiplier}
-              onChange={(e) =>
-                setFormState({
-                  ...formState,
-                  overtimeMultiplier: Number(e.target.value) || 1.5,
-                })
-              }
-              className="cb-input font-mono tabular-nums"
+              onChange={(e) => setFormState({ ...formState, overtimeMultiplier: Number(e.target.value) || 1.5 })}
+              className="cb-input tabular-nums disabled:opacity-70"
             />
           </div>
-
           <div>
-            <label className="block text-xs font-semibold cb-muted mb-1">
-              Annual Leave Entitlement (Days)
-            </label>
+            <label className="block text-xs font-semibold cb-muted mb-1">Annual Leave Entitlement (Days)</label>
             <input
               type="number"
               min={0}
-              max={45}
+              max={90}
+              disabled={!isAdmin}
               value={formState.annualLeaveAllowanceDays}
-              onChange={(e) =>
-                setFormState({
-                  ...formState,
-                  annualLeaveAllowanceDays: Number(e.target.value) || 20,
-                })
-              }
-              className="cb-input font-mono tabular-nums"
+              onChange={(e) => setFormState({ ...formState, annualLeaveAllowanceDays: Number(e.target.value) || 0 })}
+              className="cb-input tabular-nums disabled:opacity-70"
             />
           </div>
-
           <div>
-            <label className="block text-xs font-semibold cb-muted mb-1">
-              Monthly Payroll Cutoff Day
-            </label>
+            <label className="block text-xs font-semibold cb-muted mb-1">Medical Leave Entitlement (Days)</label>
+            <input
+              type="number"
+              min={0}
+              max={90}
+              disabled={!isAdmin}
+              value={formState.sickLeaveAllowanceDays}
+              onChange={(e) => setFormState({ ...formState, sickLeaveAllowanceDays: Number(e.target.value) || 0 })}
+              className="cb-input tabular-nums disabled:opacity-70"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold cb-muted mb-1">Workweek Days</label>
+            <input
+              type="text"
+              disabled={!isAdmin}
+              value={formState.workweekDays}
+              onChange={(e) => setFormState({ ...formState, workweekDays: e.target.value })}
+              className="cb-input disabled:opacity-70"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold cb-muted mb-1">Monthly Payroll Cycle Day</label>
             <input
               type="number"
               min={1}
               max={31}
+              disabled={!isAdmin}
               value={formState.payrollCycleDay}
-              onChange={(e) =>
-                setFormState({
-                  ...formState,
-                  payrollCycleDay: Number(e.target.value) || 28,
-                })
-              }
-              className="cb-input font-mono tabular-nums"
+              onChange={(e) => setFormState({ ...formState, payrollCycleDay: Number(e.target.value) || 25 })}
+              className="cb-input tabular-nums disabled:opacity-70"
             />
           </div>
         </div>
       </form>
 
-      {/* Firebase Authentication & Cloud Firestore Readiness */}
+      {/* Firebase Connection Status & RBAC */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         <div className="lg:col-span-5 cb-pane p-6 space-y-4">
           <div className="flex items-center gap-3">
@@ -335,24 +407,46 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
             </span>
             <div>
               <h2 className="text-base font-display font-bold text-[var(--cb-text)]">
-                Database & Auth Readiness
+                Database & Auth Status
               </h2>
               <p className="text-xs cb-faint">
-                Current Status:{' '}
-                <strong style={{ color: 'var(--cb-warn)' }}>Not Connected (Demo Mode)</strong>
+                Cloud Firestore:{' '}
+                <strong style={{ color: firestoreConnected ? 'var(--cb-up)' : 'var(--cb-down)' }}>
+                  {firestoreConnected ? 'Connected' : 'Offline'}
+                </strong>
               </p>
             </div>
           </div>
 
-          <p className="text-xs cb-muted leading-relaxed">
-            {CURRENT_DATA_MODE.description}
-          </p>
+          {isAdmin && (
+            <div className="p-4 rounded-[16px] cb-well space-y-2.5">
+              <div className="text-xs font-display font-bold text-[var(--cb-text)]">
+                Sample Dataset Initializer
+              </div>
+              <p className="text-xs cb-muted leading-relaxed">
+                {settings.demoSeeded
+                  ? 'Sample records have already been initialized in Cloud Firestore for this workspace.'
+                  : 'Seed 6 departments, 8 fictional employees, sample attendance, leave requests, working hours, payroll, and announcements once into Firestore.'}
+              </p>
+              <button
+                type="button"
+                disabled={seeding || settings.demoSeeded}
+                onClick={onInitializeDemoData}
+                className="cb-btn h-9 px-4 text-xs cursor-pointer disabled:opacity-50"
+              >
+                {seeding && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                <span>
+                  {settings.demoSeeded ? 'Already Initialized' : seeding ? 'Seeding...' : 'Initialize Sample Dataset'}
+                </span>
+              </button>
+            </div>
+          )}
 
           <div className="pt-2 border-t border-[var(--cb-line)]">
             <div className="text-xs font-display font-bold text-[var(--cb-text)] mb-2">
-              Prepared Cloud Firestore Collections
+              Active Cloud Firestore Collections
             </div>
-            <ul className="space-y-1.5 text-xs font-mono cb-muted">
+            <ul className="space-y-1.5 text-xs cb-muted">
               {Object.entries(FIRESTORE_COLLECTIONS).map(([key, path]) => (
                 <li
                   key={key}
@@ -376,11 +470,9 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
             </span>
             <div>
               <h2 className="text-base font-display font-bold text-[var(--cb-text)]">
-                Planned Firebase Authentication Role Matrix
+                Role-Based Access Control Matrix
               </h2>
-              <p className="text-xs cb-faint">
-                Target role-based access control model for production Firestore rules
-              </p>
+              <p className="text-xs cb-faint">Enforced by deployed Cloud Firestore Security Rules</p>
             </div>
           </div>
 
@@ -390,19 +482,15 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
                 <tr className="border-b border-[var(--cb-line)] cb-faint">
                   <th className="py-2.5 pr-4 font-semibold">Role</th>
                   <th className="py-2.5 px-4 font-semibold">Access Scope</th>
-                  <th className="py-2.5 pl-4 font-semibold">Planned Capabilities</th>
+                  <th className="py-2.5 pl-4 font-semibold">Capabilities</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--cb-line)]">
                 {ROLE_PERMISSION_MATRIX.map((row) => (
                   <tr key={row.key}>
-                    <td className="py-3 pr-4 font-display font-bold text-[var(--cb-text)] whitespace-nowrap">
-                      {row.role}
-                    </td>
+                    <td className="py-3 pr-4 font-display font-bold text-[var(--cb-text)] whitespace-nowrap">{row.role}</td>
                     <td className="py-3 px-4 cb-muted whitespace-nowrap">{row.scope}</td>
-                    <td className="py-3 pl-4 cb-faint leading-relaxed">
-                      {row.capabilities}
-                    </td>
+                    <td className="py-3 pl-4 cb-faint leading-relaxed">{row.capabilities}</td>
                   </tr>
                 ))}
               </tbody>

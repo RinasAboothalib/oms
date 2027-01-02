@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   LayoutDashboard,
   Users,
@@ -9,14 +9,16 @@ import {
   Megaphone,
   BarChart3,
   Settings,
+  UserCircle2,
   MoreHorizontal,
   ChevronRight,
   X,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import type { NavSection } from '../../types/oms';
+import type { AppRole, NavSection } from '../../types/oms';
 
 interface SidebarProps {
+  role: AppRole;
   activeSection: NavSection;
   onSelectSection: (section: NavSection) => void;
   mobileOpen: boolean;
@@ -30,21 +32,24 @@ interface NavItem {
   id: NavSection;
   label: string;
   icon: React.ComponentType<{ className?: string }>;
+  adminOnly?: boolean;
 }
 
-const NAV_ITEMS: NavItem[] = [
+const ALL_NAV_ITEMS: NavItem[] = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard },
-  { id: 'employees', label: 'Employees', icon: Users },
+  { id: 'employees', label: 'Employees', icon: Users, adminOnly: true },
   { id: 'attendance', label: 'Attendance', icon: CalendarCheck },
   { id: 'leave', label: 'Leave Management', icon: CalendarClock },
   { id: 'working-hours', label: 'Working Hours', icon: Clock3 },
   { id: 'payroll', label: 'Salary & Payroll', icon: Wallet },
   { id: 'announcements', label: 'Announcements', icon: Megaphone },
-  { id: 'reports', label: 'Reports', icon: BarChart3 },
+  { id: 'reports', label: 'Reports', icon: BarChart3, adminOnly: true },
+  { id: 'profile', label: 'My Profile', icon: UserCircle2 },
   { id: 'settings', label: 'Settings', icon: Settings },
 ];
 
 export const Sidebar: React.FC<SidebarProps> = ({
+  role,
   activeSection,
   onSelectSection,
   mobileOpen,
@@ -56,6 +61,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const [hovered, setHovered] = useState(false);
   const [pinned, setPinned] = useState(false);
   const dockRef = useRef<HTMLElement>(null);
+
+  const navItems = useMemo(
+    () => ALL_NAV_ITEMS.filter((item) => !item.adminOnly || role === 'admin'),
+    [role]
+  );
+
+  const mobilePrimaryIds = useMemo<NavSection[]>(
+    () =>
+      role === 'admin'
+        ? ['overview', 'employees', 'attendance', 'leave']
+        : ['overview', 'attendance', 'leave', 'profile'],
+    [role]
+  );
 
   const expanded = hovered || pinned;
 
@@ -107,7 +125,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               : 'shadow-[0_20px_40px_-18px_rgba(10,20,30,0.5)]'
           }`}
         >
-          {NAV_ITEMS.map((item) => {
+          {navItems.map((item) => {
             const Icon = item.icon;
             const isActive = activeSection === item.id;
             return (
@@ -205,8 +223,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
           aria-label="Mobile dock navigation"
           className="pointer-events-auto flex items-center gap-1 rounded-full bg-[var(--cb-dock)] p-1.5 text-[var(--cb-on-dock)] shadow-[0_20px_40px_-14px_rgba(10,20,30,0.55)] border border-white/10"
         >
-          {(['overview', 'employees', 'attendance', 'leave'] as NavSection[]).map((id) => {
-            const item = NAV_ITEMS.find((n) => n.id === id)!;
+          {mobilePrimaryIds.map((id) => {
+            const item = navItems.find((n) => n.id === id);
+            if (!item) return null;
             const Icon = item.icon;
             const isActive = activeSection === item.id;
             return (
@@ -275,7 +294,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 </button>
               </div>
               <ul className="space-y-0.5 mt-1">
-                {NAV_ITEMS.map((item) => {
+                {navItems.map((item) => {
                   const Icon = item.icon;
                   const active = activeSection === item.id;
                   return (

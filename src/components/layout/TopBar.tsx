@@ -3,32 +3,42 @@ import {
   Building2,
   ChevronDown,
   Settings,
-  Database,
+  UserCircle2,
   LayoutDashboard,
+  LogOut,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import type { NavSection } from '../../types/oms';
+import type { AppRole, NavSection } from '../../types/oms';
 import { Avatar } from '../common/Avatar';
-import { DEMO_PORTRAITS } from '../../data/demoData';
+import { makeInitials } from '../../utils/dateTime';
 
 interface TopBarProps {
   onQuickNavigate: (section: NavSection) => void;
+  onSignOut: () => void;
   companyName: string;
+  userName: string;
+  userEmail: string;
+  userRole: AppRole;
+  designation?: string;
+  avatarUrl?: string;
 }
-
-const DEMO_USER = {
-  name: 'Vikram Menon',
-  role: 'Managing Director',
-  email: 'vikram.menon@abc-company.demo',
-  initials: 'VM',
-};
 
 export const TopBar: React.FC<TopBarProps> = ({
   onQuickNavigate,
+  onSignOut,
   companyName,
+  userName,
+  userEmail,
+  userRole,
+  designation,
+  avatarUrl,
 }) => {
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
+
+  const roleLabel =
+    designation || (userRole === 'admin' ? 'Administrator' : 'Employee');
+  const initials = makeInitials(userName || userEmail);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -97,18 +107,18 @@ export const TopBar: React.FC<TopBarProps> = ({
             >
               <span className="rounded-full transition-transform duration-200 group-hover:scale-[1.04] ring-1 ring-[var(--cb-line-2)] group-hover:ring-[var(--cb-primary)]/40">
                 <Avatar
-                  src={DEMO_PORTRAITS.director}
-                  name={DEMO_USER.name}
-                  initials={DEMO_USER.initials}
+                  src={avatarUrl}
+                  name={userName}
+                  initials={initials}
                   size="md"
                 />
               </span>
               <span className="hidden sm:flex flex-col items-start leading-tight text-left">
-                <span className="font-display font-bold text-[13.5px] text-[var(--cb-text)] tracking-[-0.01em] whitespace-nowrap">
-                  {DEMO_USER.name}
+                <span className="font-display font-bold text-[13.5px] text-[var(--cb-text)] tracking-[-0.01em] whitespace-nowrap max-w-[160px] truncate">
+                  {userName}
                 </span>
-                <span className="text-[11.5px] font-medium cb-faint whitespace-nowrap mt-0.5">
-                  {DEMO_USER.role}
+                <span className="text-[11.5px] font-medium cb-faint whitespace-nowrap mt-0.5 max-w-[160px] truncate">
+                  {roleLabel}
                 </span>
               </span>
               <ChevronDown
@@ -133,20 +143,20 @@ export const TopBar: React.FC<TopBarProps> = ({
                   {/* User Identity Header */}
                   <div className="p-4 border-b border-[var(--cb-line)] flex items-center gap-3">
                     <Avatar
-                      src={DEMO_PORTRAITS.director}
-                      name={DEMO_USER.name}
-                      initials={DEMO_USER.initials}
+                      src={avatarUrl}
+                      name={userName}
+                      initials={initials}
                       size="md"
                     />
                     <div className="min-w-0 flex-1">
                       <div className="font-display font-bold text-[13.5px] text-[var(--cb-text)] truncate">
-                        {DEMO_USER.name}
+                        {userName}
                       </div>
                       <div className="text-[11.5px] font-medium text-[var(--cb-primary-ink)] truncate">
-                        {DEMO_USER.role}
+                        {userRole === 'admin' ? 'Admin' : 'Employee'} · {roleLabel}
                       </div>
                       <div className="text-[11px] cb-faint truncate mt-0.5">
-                        {DEMO_USER.email}
+                        {userEmail}
                       </div>
                     </div>
                   </div>
@@ -160,7 +170,16 @@ export const TopBar: React.FC<TopBarProps> = ({
                       className="w-full flex items-center gap-2.5 px-3 py-2 rounded-[12px] text-[13px] font-medium text-[var(--cb-text)] hover:bg-[var(--cb-well)] transition-colors cursor-pointer"
                     >
                       <LayoutDashboard className="h-4 w-4 cb-muted shrink-0" aria-hidden="true" />
-                      <span>Executive Overview</span>
+                      <span>{userRole === 'admin' ? 'Admin Dashboard' : 'My Dashboard'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => handleNavigate('profile')}
+                      className="w-full flex items-center gap-2.5 px-3 py-2 rounded-[12px] text-[13px] font-medium text-[var(--cb-text)] hover:bg-[var(--cb-well)] transition-colors cursor-pointer"
+                    >
+                      <UserCircle2 className="h-4 w-4 cb-muted shrink-0" aria-hidden="true" />
+                      <span>My Profile</span>
                     </button>
                     <button
                       type="button"
@@ -171,14 +190,21 @@ export const TopBar: React.FC<TopBarProps> = ({
                       <Settings className="h-4 w-4 cb-muted shrink-0" aria-hidden="true" />
                       <span>Settings & Preferences</span>
                     </button>
+                  </div>
+
+                  <div className="p-1.5 border-t border-[var(--cb-line)]">
                     <button
                       type="button"
                       role="menuitem"
-                      onClick={() => handleNavigate('settings')}
-                      className="w-full flex items-center gap-2.5 px-3 py-2 rounded-[12px] text-[13px] font-medium text-[var(--cb-text)] hover:bg-[var(--cb-well)] transition-colors cursor-pointer"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        onSignOut();
+                      }}
+                      className="w-full flex items-center gap-2.5 px-3 py-2 rounded-[12px] text-[13px] font-semibold hover:bg-[var(--cb-down-soft)] transition-colors cursor-pointer"
+                      style={{ color: 'var(--cb-down)' }}
                     >
-                      <Database className="h-4 w-4 cb-muted shrink-0" aria-hidden="true" />
-                      <span>Architecture Readiness</span>
+                      <LogOut className="h-4 w-4 shrink-0" aria-hidden="true" />
+                      <span>Sign Out</span>
                     </button>
                   </div>
                 </motion.div>

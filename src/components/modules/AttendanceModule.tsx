@@ -1,15 +1,31 @@
 import React, { useMemo, useState } from 'react';
-import { Search, PencilLine, Calendar } from 'lucide-react';
-import type { AttendanceRecord, AttendanceStatus, Department } from '../../types/oms';
-import { DEMO_TODAY_DATE } from '../../data/demoData';
+import { Search, PencilLine, Calendar, Plus, Loader2, UserCheck } from 'lucide-react';
+import type {
+  AppRole,
+  AttendanceRecord,
+  AttendanceStatus,
+  CompanySettings,
+  Employee,
+} from '../../types/oms';
 import { Avatar } from '../common/Avatar';
 import { StatusText } from '../common/StatusText';
 import { Modal } from '../common/Modal';
 import { Select } from '../common/Select';
+import {
+  SRI_LANKA_TIMEZONE,
+  calculateShiftHours,
+  getMonthPrefix,
+  getSriLankaToday,
+  isLateArrival,
+} from '../../utils/dateTime';
 
 interface AttendanceModuleProps {
+  role: AppRole;
+  employees: Employee[];
   attendance: AttendanceRecord[];
-  onUpdateAttendance: (updated: AttendanceRecord) => void;
+  settings: CompanySettings;
+  onSaveAttendance: (record: AttendanceRecord, isNew: boolean) => Promise<void>;
+  onMarkUnmarkedPresent: (date: string, unmarkedEmployees: Employee[]) => Promise<void>;
 }
 
 const ATTENDANCE_STATUSES: AttendanceStatus[] = [
@@ -22,208 +38,317 @@ const ATTENDANCE_STATUSES: AttendanceStatus[] = [
   'Weekly Off',
 ];
 
-const DEPARTMENTS: Department[] = [
-  'Executive & Strategy',
-  'Engineering',
-  'Product & Design',
-  'Operations',
-  'Finance & Legal',
-  'Human Resources',
+const NON_WORKING_STATUSES: AttendanceStatus[] = [
+  'Absent',
+  'On Leave',
+  'Holiday',
+  'Weekly Off',
 ];
 
-function computeWorkingHours(checkIn: string, checkOut: string): number {
-  const inMatch = /^(\d{2}):(\d{2})$/.exec(checkIn.trim());
-  const outMatch = /^(\d{2}):(\d{2})$/.exec(checkOut.trim());
-  if (!inMatch || !outMatch) return 0;
-
-  const inMinutes = Number(inMatch[1]) * 60 + Number(inMatch[2]);
-  const outMinutes = Number(outMatch[1]) * 60 + Number(outMatch[2]);
-  if (outMinutes <= inMinutes) return 0;
-
-  const rawHours = (outMinutes - inMinutes) / 60;
-  const netHours = rawHours > 5.5 ? rawHours - 1 : rawHours;
-  return Number(Math.max(0, netHours).toFixed(1));
-}
-
 export const AttendanceModule: React.FC<AttendanceModuleProps> = ({
+  role,
+  employees,
   attendance,
-  onUpdateAttendance,
+  settings,
+  onSaveAttendance,
+  onMarkUnmarkedPresent,
 }) => {
-  const availableDates = useMemo(() => {
-    return Array.from(new Set(attendance.map((a) => a.date))).sort((a, b) =>
-      b.localeCompare(a)
-    );
-  }, [attendance]);
+  const isAdmin = role === 'admin';
+  const today = getSriLankaToday();
 
-  const [selectedDate, setSelectedDate] = useState<string>(DEMO_TODAY_DATE);
+  const [viewMode, setViewMode] = useState<'daily' | 'monthly'>('daily');
+  const [selectedDate, setSelectedDate] = useState<string>(today);
+  const [selectedMonth, setSelectedMonth] = useState<string>(getMonthPrefix(today));
   const [statusFilter, setStatusFilter] = useState<'All' | AttendanceStatus>('All');
-  const [departmentFilter, setDepartmentFilter] = useState<'All' | Department>('All');
   const [searchQuery, setSearchQuery] = useState('');
+  const [bulkMarking, setBulkMarking] = useState(false);
 
-  // Edit modal state
+  // Modal state (Admin only)
+  const [modalOpen, setModalOpen] = useState(false);
   const [editingRecord, setEditingRecord] = useState<AttendanceRecord | null>(null);
-  const [editStatus, setEditStatus] = useState<AttendanceStatus>('Present');
-  const [editCheckIn, setEditCheckIn] = useState('');
-  const [editCheckOut, setEditCheckOut] = useState('');
-  const [editRemarks, setEditRemarks] = useState('');
+  const [formEmployeeId, setFormEmployeeId] = useState('');
+  const [formDate, setFormDate] = useState(today);
+  const [formStatus, setFormStatus] = useState<AttendanceStatus>('Present');
+  const [formCheckIn, setFormCheckIn] = useState(settings.standardStartTime);
+  const [formCheckOut, setFormCheckOut] = useState(settings.standardEndTime);
+  const [formRemarks, setFormRemarks] = useState('');
+  const [formError, setFormError] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  const activeEmployees = useMemo(
+    () => employees.filter((e) => e.employmentStatus !== 'Inactive'),
+    [employees]
+  );
+
+  const unmarkedForSelectedDate = useMemo(() => {
+    if (!selectedDate) return [];
+    const markedSet = new Set(
+      attendance.filter((r) => r.date === selectedDate).map((r) => r.employeeId)
+    );
+    return activeEmployees.filter((e) => !markedSet.has(e.employeeId));
+  }, [activeEmployees, attendance, selectedDate]);
 
   const filteredRecords = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return attendance.filter((rec) => {
-      const matchesDate = selectedDate === 'All' || rec.date === selectedDate;
+      const matchesTime =
+        viewMode === 'daily'
+          ? selectedDate === '' || rec.date === selectedDate
+          : rec.date.startsWith(selectedMonth);
       const matchesStatus = statusFilter === 'All' || rec.status === statusFilter;
-      const matchesDepartment =
-        departmentFilter === 'All' || rec.department === departmentFilter;
       const matchesSearch =
         q.length === 0 ||
         rec.employeeName.toLowerCase().includes(q) ||
         rec.employeeId.toLowerCase().includes(q) ||
         rec.remarks.toLowerCase().includes(q);
-      return matchesDate && matchesStatus && matchesDepartment && matchesSearch;
+      return matchesTime && matchesStatus && matchesSearch;
     });
-  }, [attendance, selectedDate, statusFilter, departmentFilter, searchQuery]);
+  }, [attendance, viewMode, selectedDate, selectedMonth, statusFilter, searchQuery]);
 
   const summaryCounts = useMemo(() => {
-    const scope =
-      selectedDate === 'All'
-        ? attendance
-        : attendance.filter((r) => r.date === selectedDate);
     return {
-      total: scope.length,
-      present: scope.filter((r) => r.status === 'Present').length,
-      late: scope.filter((r) => r.status === 'Late').length,
-      absent: scope.filter((r) => r.status === 'Absent').length,
-      onLeave: scope.filter((r) => r.status === 'On Leave').length,
-      halfDay: scope.filter((r) => r.status === 'Half Day').length,
+      total: filteredRecords.length,
+      present: filteredRecords.filter((r) => r.status === 'Present').length,
+      late: filteredRecords.filter((r) => r.status === 'Late').length,
+      absent: filteredRecords.filter((r) => r.status === 'Absent').length,
+      onLeave: filteredRecords.filter((r) => r.status === 'On Leave').length,
+      totalHours: filteredRecords.reduce((s, r) => s + r.workingHours, 0).toFixed(1),
     };
-  }, [attendance, selectedDate]);
+  }, [filteredRecords]);
 
-  const openEditor = (record: AttendanceRecord) => {
-    setEditingRecord(record);
-    setEditStatus(record.status);
-    setEditCheckIn(record.checkIn === '—' ? '09:00' : record.checkIn);
-    setEditCheckOut(record.checkOut === '—' ? '18:00' : record.checkOut);
-    setEditRemarks(record.remarks);
+  const openMarkModal = () => {
+    setEditingRecord(null);
+    setFormEmployeeId(activeEmployees[0]?.employeeId ?? '');
+    setFormDate(selectedDate || today);
+    setFormStatus('Present');
+    setFormCheckIn(settings.standardStartTime);
+    setFormCheckOut('');
+    setFormRemarks('');
+    setFormError('');
+    setModalOpen(true);
   };
 
-  const handleSaveEdit = (e: React.FormEvent) => {
+  const openEditModal = (record: AttendanceRecord) => {
+    setEditingRecord(record);
+    setFormEmployeeId(record.employeeId);
+    setFormDate(record.date);
+    setFormStatus(record.status);
+    setFormCheckIn(record.checkIn === '—' ? settings.standardStartTime : record.checkIn);
+    setFormCheckOut(record.checkOut === '—' ? '' : record.checkOut);
+    setFormRemarks(record.remarks);
+    setFormError('');
+    setModalOpen(true);
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingRecord) return;
+    setFormError('');
+    if (!isAdmin) return;
 
-    const noTimeStatuses: AttendanceStatus[] = [
-      'Absent',
-      'On Leave',
-      'Holiday',
-      'Weekly Off',
-    ];
-    const isNonWorking = noTimeStatuses.includes(editStatus);
-    const finalCheckIn = isNonWorking ? '—' : editCheckIn || '09:00';
-    const finalCheckOut = isNonWorking ? '—' : editCheckOut || '18:00';
-    const workingHours = isNonWorking
-      ? 0
-      : computeWorkingHours(finalCheckIn, finalCheckOut);
-    const overtimeHours = workingHours > 8 ? Number((workingHours - 8).toFixed(1)) : 0;
+    const emp = employees.find((item) => item.employeeId === formEmployeeId);
+    if (!emp) {
+      setFormError('Please select an employee.');
+      return;
+    }
+    if (!formDate) {
+      setFormError('Please select an attendance date.');
+      return;
+    }
 
-    onUpdateAttendance({
-      ...editingRecord,
-      status: editStatus,
+    const recordId = `${emp.employeeId}_${formDate}`;
+    const existingDuplicate = attendance.find((r) => r.id === recordId);
+    if (!editingRecord && existingDuplicate) {
+      setFormError(`Attendance for ${emp.fullName} on ${formDate} already exists. Use Edit to update it.`);
+      return;
+    }
+
+    const isNonWorking = NON_WORKING_STATUSES.includes(formStatus);
+    const finalCheckIn = isNonWorking ? '—' : formCheckIn.trim() || '—';
+    const finalCheckOut = isNonWorking ? '—' : formCheckOut.trim() || '—';
+
+    let workingHours = 0;
+    let overtimeHours = 0;
+    let finalStatus = formStatus;
+
+    if (!isNonWorking && finalCheckIn !== '—') {
+      const calc = calculateShiftHours(
+        finalCheckIn,
+        finalCheckOut === '—' ? '' : finalCheckOut,
+        settings.standardDailyHours || 8
+      );
+      if (calc.invalidRange) {
+        setFormError('Check-out time must be later than check-in time.');
+        return;
+      }
+      workingHours = calc.workingHours;
+      overtimeHours = calc.overtimeHours;
+      if (
+        formStatus === 'Present' &&
+        isLateArrival(finalCheckIn, settings.standardStartTime, settings.lateGraceMinutes)
+      ) {
+        finalStatus = 'Late';
+      }
+    }
+
+    const payload: AttendanceRecord = {
+      id: recordId,
+      employeeId: emp.employeeId,
+      employeeUid: emp.uid,
+      employeeName: emp.fullName,
+      department: emp.department,
+      avatarUrl: emp.avatarUrl,
+      initials: emp.initials,
+      date: formDate,
       checkIn: finalCheckIn,
       checkOut: finalCheckOut,
+      status: finalStatus,
       workingHours,
       overtimeHours,
-      remarks: editRemarks.trim() || 'Updated by HR / MD review',
-      lastModifiedBy: 'Vikram Menon',
-    });
+      remarks:
+        formRemarks.trim() ||
+        (!isNonWorking && finalCheckOut === '—' ? 'Awaiting check-out' : `${finalStatus} logged`),
+      timezone: SRI_LANKA_TIMEZONE,
+    };
 
-    setEditingRecord(null);
+    setSaving(true);
+    try {
+      await onSaveAttendance(payload, !editingRecord);
+      setModalOpen(false);
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
     <div className="space-y-5">
-      {/* Date Summary Strip */}
+      {/* Summary Strip */}
       <div className="cb-pane px-6 py-4 flex flex-wrap items-center justify-between gap-4">
-        <div className="text-xs cb-muted">
+        <div className="text-xs cb-muted flex flex-wrap items-center gap-x-2.5 gap-y-1">
           <span className="font-display font-bold text-[var(--cb-text)]">
-            {selectedDate === 'All' ? 'All Recorded Dates' : `Register Date: ${selectedDate}`}
+            {viewMode === 'daily' ? `Date: ${selectedDate}` : `Month: ${selectedMonth}`}
           </span>
-          <span className="mx-2 opacity-30" aria-hidden="true">|</span>
-          <span className="font-mono tabular-nums">
-            Present: <strong style={{ color: 'var(--cb-up)' }}>{summaryCounts.present}</strong>
-          </span>
-          <span className="mx-2 opacity-30" aria-hidden="true">·</span>
-          <span className="font-mono tabular-nums">
-            Late: <strong style={{ color: 'var(--cb-warn)' }}>{summaryCounts.late}</strong>
-          </span>
-          <span className="mx-2 opacity-30" aria-hidden="true">·</span>
-          <span className="font-mono tabular-nums">
-            Half Day: <strong style={{ color: 'var(--cb-primary-ink)' }}>{summaryCounts.halfDay}</strong>
-          </span>
-          <span className="mx-2 opacity-30" aria-hidden="true">·</span>
-          <span className="font-mono tabular-nums">
-            On Leave: <strong style={{ color: 'var(--cb-sea)' }}>{summaryCounts.onLeave}</strong>
-          </span>
-          <span className="mx-2 opacity-30" aria-hidden="true">·</span>
-          <span className="font-mono tabular-nums">
-            Absent: <strong style={{ color: 'var(--cb-down)' }}>{summaryCounts.absent}</strong>
-          </span>
+          <span className="opacity-30">|</span>
+          <span>Present: <strong style={{ color: 'var(--cb-up)' }}>{summaryCounts.present}</strong></span>
+          <span>· Late: <strong style={{ color: 'var(--cb-warn)' }}>{summaryCounts.late}</strong></span>
+          <span>· On Leave: <strong style={{ color: 'var(--cb-sea)' }}>{summaryCounts.onLeave}</strong></span>
+          <span>· Absent: <strong style={{ color: 'var(--cb-down)' }}>{summaryCounts.absent}</strong></span>
+          <span>· Total Hours: <strong className="text-[var(--cb-text)] tabular-nums">{summaryCounts.totalHours}h</strong></span>
         </div>
         <span className="text-xs cb-faint">
-          Edits immediately recalculate Overview KPIs
+          {isAdmin ? 'Admin controls enabled · Asia/Colombo (IST)' : 'Read-only personal log · Asia/Colombo (IST)'}
         </span>
       </div>
 
       {/* Filters Toolbar */}
       <div className="cb-pane p-4 flex flex-col xl:flex-row xl:items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3 flex-1">
-          <div className="relative flex-1 min-w-[220px] max-w-sm">
-            <Search className="h-4 w-4 cb-faint absolute left-3.5 top-1/2 -translate-y-1/2" aria-hidden="true" />
-            <input
-              type="search"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search employee, ID, or remarks..."
-              aria-label="Search attendance records"
-              className="cb-input rounded-full pl-9"
-            />
+          <div className="flex items-center gap-1 p-1 cb-well rounded-full">
+            <button
+              type="button"
+              onClick={() => setViewMode('daily')}
+              className={`px-3 py-1.5 text-xs font-semibold rounded-full transition-colors cursor-pointer ${
+                viewMode === 'daily'
+                  ? 'bg-[var(--cb-glass-3)] text-[var(--cb-text)] shadow-xs'
+                  : 'cb-muted hover:text-[var(--cb-text)]'
+              }`}
+            >
+              Daily
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('monthly')}
+              className={`px-3 py-1.5 text-xs font-semibold rounded-full transition-colors cursor-pointer ${
+                viewMode === 'monthly'
+                  ? 'bg-[var(--cb-glass-3)] text-[var(--cb-text)] shadow-xs'
+                  : 'cb-muted hover:text-[var(--cb-text)]'
+              }`}
+            >
+              Monthly
+            </button>
           </div>
 
-          <Select
-            value={selectedDate}
-            onChange={(val) => setSelectedDate(val)}
-            ariaLabel="Filter by date"
-            icon={<Calendar className="h-4 w-4" aria-hidden="true" />}
-            menuMinWidth={200}
-            options={[
-              ...availableDates.map((d) => ({
-                value: d,
-                label: d === DEMO_TODAY_DATE ? `${d} (Today)` : d,
-              })),
-              { value: 'All', label: 'All Dates' },
-            ]}
-          />
+          {viewMode === 'daily' ? (
+            <div className="relative">
+              <Calendar className="h-4 w-4 cb-faint absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="date"
+                value={selectedDate}
+                onChange={(e) => setSelectedDate(e.target.value)}
+                aria-label="Select attendance date"
+                className="cb-input rounded-full pl-9 pr-4 h-[38px] w-[170px] tabular-nums"
+              />
+            </div>
+          ) : (
+            <input
+              type="month"
+              value={selectedMonth}
+              onChange={(e) => setSelectedMonth(e.target.value)}
+              aria-label="Select attendance month"
+              className="cb-input rounded-full px-4 h-[38px] w-[170px] tabular-nums"
+            />
+          )}
 
-          <Select
-            value={departmentFilter}
-            onChange={(val) => setDepartmentFilter(val)}
-            ariaLabel="Filter by department"
-            menuMinWidth={210}
-            options={[
-              { value: 'All', label: 'All Departments' },
-              ...DEPARTMENTS.map((dept) => ({ value: dept, label: dept })),
-            ]}
-          />
+          {isAdmin && (
+            <div className="relative flex-1 min-w-[200px] max-w-xs">
+              <Search className="h-4 w-4 cb-faint absolute left-3.5 top-1/2 -translate-y-1/2" aria-hidden="true" />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search employee or ID..."
+                aria-label="Search attendance records"
+                className="cb-input rounded-full pl-9 h-[38px]"
+              />
+            </div>
+          )}
 
           <Select
             value={statusFilter}
             onChange={(val) => setStatusFilter(val)}
             ariaLabel="Filter by attendance status"
-            menuMinWidth={170}
+            menuMinWidth={165}
             options={[
               { value: 'All', label: 'All Statuses' },
               ...ATTENDANCE_STATUSES.map((status) => ({ value: status, label: status })),
             ]}
           />
         </div>
+
+        {isAdmin && (
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            {viewMode === 'daily' && unmarkedForSelectedDate.length > 0 && (
+              <button
+                type="button"
+                disabled={bulkMarking}
+                onClick={async () => {
+                  setBulkMarking(true);
+                  try {
+                    await onMarkUnmarkedPresent(selectedDate, unmarkedForSelectedDate);
+                  } finally {
+                    setBulkMarking(false);
+                  }
+                }}
+                className="cb-btn h-9 px-3.5 text-xs cursor-pointer disabled:opacity-60"
+              >
+                {bulkMarking ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                ) : (
+                  <UserCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
+                <span>Mark Unmarked Present ({unmarkedForSelectedDate.length})</span>
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={activeEmployees.length === 0}
+              onClick={openMarkModal}
+              className="cb-btn cb-btn-ink cursor-pointer shrink-0 disabled:opacity-50"
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              <span>Mark Attendance</span>
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Attendance Table */}
@@ -232,72 +357,63 @@ export const AttendanceModule: React.FC<AttendanceModuleProps> = ({
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="border-b border-[var(--cb-line)] bg-[var(--cb-surface-2)] text-[12px] font-semibold cb-muted">
-                <th className="py-3 px-6 whitespace-nowrap">Employee</th>
-                <th className="py-3 px-4 whitespace-nowrap">Employee ID</th>
+                <th className="py-3 px-6 whitespace-nowrap">Employee ID</th>
+                <th className="py-3 px-4 whitespace-nowrap">Employee Name</th>
                 <th className="py-3 px-4 whitespace-nowrap">Date</th>
                 <th className="py-3 px-4 whitespace-nowrap">Check-in</th>
                 <th className="py-3 px-4 whitespace-nowrap">Check-out</th>
+                <th className="py-3 px-4 text-right whitespace-nowrap">Total Hours</th>
                 <th className="py-3 px-4 whitespace-nowrap">Status</th>
-                <th className="py-3 px-4 text-right whitespace-nowrap">Working Hours</th>
                 <th className="py-3 px-4 whitespace-nowrap">Remarks</th>
-                <th className="py-3 px-6 text-right whitespace-nowrap">Actions</th>
+                {isAdmin && <th className="py-3 px-6 text-right whitespace-nowrap">Actions</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--cb-line)] text-sm">
               {filteredRecords.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="py-12 px-6 text-center text-sm cb-faint">
-                    No attendance records found for the selected date and filters.
+                  <td colSpan={isAdmin ? 9 : 8} className="py-12 px-6 text-center text-sm cb-faint">
+                    No attendance records found for this {viewMode === 'daily' ? 'date' : 'month'}.
                   </td>
                 </tr>
               ) : (
                 filteredRecords.map((rec) => (
                   <tr key={rec.id} className="cb-row">
-                    <td className="py-3 px-6 whitespace-nowrap">
+                    <td className="py-3 px-6 text-xs tabular-nums cb-muted whitespace-nowrap">
+                      {rec.employeeId}
+                    </td>
+                    <td className="py-3 px-4 whitespace-nowrap">
                       <div className="flex items-center gap-3">
-                        <Avatar
-                          src={rec.avatarUrl}
-                          name={rec.employeeName}
-                          initials={rec.initials}
-                          size="sm"
-                        />
+                        <Avatar src={rec.avatarUrl} name={rec.employeeName} initials={rec.initials} size="sm" />
                         <div>
                           <div className="font-display font-bold text-[var(--cb-text)]">{rec.employeeName}</div>
                           <div className="text-xs cb-faint">{rec.department}</div>
                         </div>
                       </div>
                     </td>
-                    <td className="py-3 px-4 font-mono text-xs tabular-nums cb-muted whitespace-nowrap">
-                      {rec.employeeId}
+                    <td className="py-3 px-4 text-xs tabular-nums cb-muted whitespace-nowrap">{rec.date}</td>
+                    <td className="py-3 px-4 text-xs tabular-nums text-[var(--cb-text)] whitespace-nowrap">{rec.checkIn}</td>
+                    <td className="py-3 px-4 text-xs tabular-nums text-[var(--cb-text)] whitespace-nowrap">
+                      {rec.checkOut === '—' && !NON_WORKING_STATUSES.includes(rec.status)
+                        ? <span style={{ color: 'var(--cb-warn)' }}>Pending</span>
+                        : rec.checkOut}
                     </td>
-                    <td className="py-3 px-4 font-mono text-xs tabular-nums cb-muted whitespace-nowrap">
-                      {rec.date}
-                    </td>
-                    <td className="py-3 px-4 font-mono text-xs tabular-nums text-[var(--cb-text)] whitespace-nowrap">
-                      {rec.checkIn}
-                    </td>
-                    <td className="py-3 px-4 font-mono text-xs tabular-nums text-[var(--cb-text)] whitespace-nowrap">
-                      {rec.checkOut}
-                    </td>
-                    <td className="py-3 px-4 whitespace-nowrap">
-                      <StatusText status={rec.status} />
-                    </td>
-                    <td className="py-3 px-4 text-right font-mono text-xs tabular-nums text-[var(--cb-text)] font-bold whitespace-nowrap">
+                    <td className="py-3 px-4 text-right text-xs tabular-nums text-[var(--cb-text)] font-bold whitespace-nowrap">
                       {rec.workingHours > 0 ? `${rec.workingHours.toFixed(1)} hrs` : '—'}
                     </td>
-                    <td className="py-3 px-4 text-xs cb-muted max-w-xs truncate">
-                      {rec.remarks}
-                    </td>
-                    <td className="py-3 px-6 text-right whitespace-nowrap">
-                      <button
-                        type="button"
-                        onClick={() => openEditor(rec)}
-                        className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--cb-primary-ink)] hover:underline"
-                      >
-                        <PencilLine className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Edit</span>
-                      </button>
-                    </td>
+                    <td className="py-3 px-4 whitespace-nowrap"><StatusText status={rec.status} /></td>
+                    <td className="py-3 px-4 text-xs cb-muted max-w-xs truncate">{rec.remarks}</td>
+                    {isAdmin && (
+                      <td className="py-3 px-6 text-right whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => openEditModal(rec)}
+                          className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--cb-primary-ink)] hover:underline cursor-pointer"
+                        >
+                          <PencilLine className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Edit</span>
+                        </button>
+                      </td>
+                    )}
                   </tr>
                 ))
               )}
@@ -306,87 +422,117 @@ export const AttendanceModule: React.FC<AttendanceModuleProps> = ({
         </div>
       </div>
 
-      {/* Attendance Edit Modal */}
-      <Modal
-        open={editingRecord !== null}
-        onClose={() => setEditingRecord(null)}
-        title="Edit Attendance Record"
-        subtitle={
-          editingRecord
-            ? `${editingRecord.employeeName} (${editingRecord.employeeId}) · ${editingRecord.date}`
-            : undefined
-        }
-      >
-        {editingRecord && (
-          <form onSubmit={handleSaveEdit} className="space-y-4">
+      {/* Mark / Edit Attendance Modal (Admin Only) */}
+      {isAdmin && (
+        <Modal
+          open={modalOpen}
+          onClose={() => setModalOpen(false)}
+          title={editingRecord ? 'Edit Attendance Record' : 'Mark Daily Attendance'}
+          subtitle="Timestamps are recorded in Sri Lanka Standard Time (Asia/Colombo)."
+        >
+          <form onSubmit={handleSubmit} className="space-y-4">
+            {formError && (
+              <div
+                className="p-3 rounded-[14px] text-xs font-semibold"
+                style={{ backgroundColor: 'var(--cb-down-soft)', color: 'var(--cb-down)' }}
+              >
+                {formError}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-semibold cb-muted mb-1">Employee *</label>
+                {editingRecord ? (
+                  <div className="cb-input flex items-center opacity-80">
+                    {editingRecord.employeeName} ({editingRecord.employeeId})
+                  </div>
+                ) : (
+                  <Select
+                    value={formEmployeeId}
+                    onChange={(val) => setFormEmployeeId(val)}
+                    ariaLabel="Employee"
+                    variant="field"
+                    options={activeEmployees.map((emp) => ({
+                      value: emp.employeeId,
+                      label: `${emp.employeeId} — ${emp.fullName}`,
+                    }))}
+                  />
+                )}
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold cb-muted mb-1">Date *</label>
+                <input
+                  type="date"
+                  value={formDate}
+                  disabled={editingRecord !== null}
+                  onChange={(e) => setFormDate(e.target.value)}
+                  className="cb-input tabular-nums disabled:opacity-70"
+                  required
+                />
+              </div>
+            </div>
+
             <div>
-              <label className="block text-xs font-semibold cb-muted mb-1">
-                Attendance Status
-              </label>
+              <label className="block text-xs font-semibold cb-muted mb-1">Attendance Status *</label>
               <Select
-                value={editStatus}
-                onChange={(val) => setEditStatus(val)}
+                value={formStatus}
+                onChange={(val) => setFormStatus(val)}
                 ariaLabel="Attendance status"
                 variant="field"
                 options={ATTENDANCE_STATUSES.map((st) => ({ value: st, label: st }))}
               />
             </div>
 
-            {!['Absent', 'On Leave', 'Holiday', 'Weekly Off'].includes(editStatus) && (
+            {!NON_WORKING_STATUSES.includes(formStatus) && (
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-semibold cb-muted mb-1">
-                    Check-in (HH:mm)
-                  </label>
+                  <label className="block text-xs font-semibold cb-muted mb-1">Check-in Time (IST)</label>
                   <input
                     type="time"
-                    value={editCheckIn}
-                    onChange={(e) => setEditCheckIn(e.target.value)}
-                    className="cb-input font-mono"
+                    value={formCheckIn}
+                    onChange={(e) => setFormCheckIn(e.target.value)}
+                    className="cb-input tabular-nums"
                   />
                 </div>
                 <div>
                   <label className="block text-xs font-semibold cb-muted mb-1">
-                    Check-out (HH:mm)
+                    Check-out Time (optional)
                   </label>
                   <input
                     type="time"
-                    value={editCheckOut}
-                    onChange={(e) => setEditCheckOut(e.target.value)}
-                    className="cb-input font-mono"
+                    value={formCheckOut}
+                    onChange={(e) => setFormCheckOut(e.target.value)}
+                    className="cb-input tabular-nums"
                   />
                 </div>
               </div>
             )}
 
             <div>
-              <label className="block text-xs font-semibold cb-muted mb-1">
-                Remarks / Exception Note
-              </label>
+              <label className="block text-xs font-semibold cb-muted mb-1">Remarks</label>
               <textarea
                 rows={3}
-                value={editRemarks}
-                onChange={(e) => setEditRemarks(e.target.value)}
-                placeholder="Enter reason or supervisor note..."
+                value={formRemarks}
+                onChange={(e) => setFormRemarks(e.target.value)}
+                placeholder="Optional note about arrival, shift, or exception..."
                 className="cb-input h-auto py-2.5"
               />
             </div>
 
             <div className="pt-4 border-t border-[var(--cb-line)] flex items-center justify-end gap-2.5">
-              <button
-                type="button"
-                onClick={() => setEditingRecord(null)}
-                className="cb-btn cb-btn-ghost"
-              >
+              <button type="button" onClick={() => setModalOpen(false)} className="cb-btn cb-btn-ghost cursor-pointer">
                 Cancel
               </button>
-              <button type="submit" className="cb-btn cb-btn-ink">
-                Save Attendance Update
+              <button type="submit" disabled={saving} className="cb-btn cb-btn-ink cursor-pointer disabled:opacity-60">
+                {saving && <Loader2 className="h-4 w-4 animate-spin" />}
+                <span>{editingRecord ? 'Save Update' : 'Mark Attendance'}</span>
               </button>
             </div>
           </form>
-        )}
-      </Modal>
+        </Modal>
+      )}
     </div>
   );
 };

@@ -27,13 +27,14 @@ const STATUS_COLOR_VAR: Record<AnyStatus, string> = {
   Inactive: 'var(--cb-faint)',
   Pending: 'var(--cb-warn)',
   Approved: 'var(--cb-up)',
-  Declined: 'var(--cb-down)',
+  Rejected: 'var(--cb-down)',
+  Cancelled: 'var(--cb-faint)',
   Processed: 'var(--cb-up)',
   'Pending Review': 'var(--cb-warn)',
   Draft: 'var(--cb-muted)',
   Urgent: 'var(--cb-down)',
   Important: 'var(--cb-primary-ink)',
-  General: 'var(--cb-muted)',
+  Normal: 'var(--cb-muted)',
 };
 
 interface StatusTextProps {
@@ -43,7 +44,7 @@ interface StatusTextProps {
 export const StatusText: React.FC<StatusTextProps> = ({ status }) => {
   return (
     <span
-      style={{ color: STATUS_COLOR_VAR[status] }}
+      style={{ color: STATUS_COLOR_VAR[status] ?? 'var(--cb-muted)' }}
       className="inline-block text-xs font-semibold whitespace-nowrap"
     >
       {status}

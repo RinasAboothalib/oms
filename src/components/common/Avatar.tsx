@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 
 interface AvatarProps {
   src?: string;
@@ -14,11 +14,25 @@ const SIZE_CLASSES: Record<NonNullable<AvatarProps['size']>, string> = {
   xl: 'h-16 w-16 text-lg',
 };
 
+function isSafeImageUrl(raw?: string): boolean {
+  if (!raw) return false;
+  try {
+    const parsed = new URL(raw);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
 export const Avatar: React.FC<AvatarProps> = ({ src, name, initials, size = 'md' }) => {
   const [failed, setFailed] = useState(false);
   const sizeClass = SIZE_CLASSES[size];
 
-  if (src && !failed) {
+  useEffect(() => {
+    setFailed(false);
+  }, [src]);
+
+  if (src && isSafeImageUrl(src) && !failed) {
     return (
       <img
         src={src}
